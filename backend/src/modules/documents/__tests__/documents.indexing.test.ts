@@ -92,6 +92,18 @@ describe("version text extraction", () => {
     await handleDocumentExtractText(fake.db, job);
     expect(fake.calls[2].args).toMatchObject({ p_text: "", p_textless_pages: 4 }); fake.done();
   });
+  it("publishes OCR separately and leaves an existing ready version readable during backfill", async () => {
+    mocks.pdf.mockResolvedValue({ text: "Native text", textlessPageCount: 2 });
+    const fake = scriptedDb([
+      { table: "document_versions", data: { ...version, file_type: "pdf" } },
+      { table: "document_version_texts", data: { version_id: "v1" } },
+      { rpc: "publish_document_scan_text", data: true },
+    ]);
+    await handleDocumentExtractText(fake.db, { ...job, payload: { ...job.payload, ocrBackfill: true } });
+    expect(fake.calls[1].filters).toContainEqual(["eq", "status", "ready"]);
+    expect(fake.calls[2].args).toMatchObject({ p_text: "Native text", p_ocr_content: "", p_ocr_missing_pages: 2 });
+    fake.done();
+  });
   it("leaves a newer revision unchanged on terminal failure", async () => {
     const fake = scriptedDb([{ table: "document_version_texts", op: "update" }]);
     await markDocumentTextFailed(fake.db, job);

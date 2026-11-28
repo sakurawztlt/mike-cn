@@ -965,8 +965,9 @@ export async function runToolCalls(
         return { ...publicMatch, doc_id: docId };
       });
       const content = JSON.stringify({ ok: true, ...result.data, matches });
-      finishSearch({ match_count: matches.length, next_offset: result.data.next_offset,
-        coverage: result.data.coverage });
+      const ocrMatchCount = matches.filter((match) => match.is_ocr).length;
+      finishSearch({ match_count: matches.length, ...(ocrMatchCount > 0 && { ocr_match_count: ocrMatchCount }),
+        next_offset: result.data.next_offset, coverage: result.data.coverage });
       toolResults.push({ role: "tool", tool_call_id: tc.id,
         content: nonce ? spotlight(content, nonce) : content });
     } else if (tc.function.name === "find_in_document") {

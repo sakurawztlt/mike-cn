@@ -9814,6 +9814,8 @@ create table if not exists public.document_version_texts (
   text_content text,
   source_sha256 text,
   textless_page_count integer,
+  ocr_content text,
+  ocr_missing_pages integer,
   error_code text,
   updated_at timestamptz not null default now(),
   constraint document_version_texts_ready check ((status = 'ready') = (text_content is not null))
@@ -9847,7 +9849,7 @@ begin
     values(v.id,v.text_revision)
     on conflict(version_id) do update set source_revision=excluded.source_revision,
       extractor_version=1,status='pending',text_content=null,source_sha256=null,
-      textless_page_count=null,error_code=null,updated_at=now();
+      textless_page_count=null,ocr_content=null,ocr_missing_pages=null,error_code=null,updated_at=now();
   insert into public.db_jobs(kind,payload,dedupe_key,max_attempts,run_at)
     values('document.extract_text',jsonb_build_object('versionId',v.id,'revision',v.text_revision),
       'document.text:'||v.id||':'||v.text_revision,3,now()+interval '2 seconds')
@@ -11716,6 +11718,48 @@ as $$
 $$;
 
 -- Migration date: 2026-10-30
+-- Use the same row lock and source-revision fence as native-text publishing.
+create or replace function public.publish_document_scan_text(
+  p_version_id uuid,p_revision uuid,p_text text,p_sha256 text,p_textless_pages integer,
+  p_ocr_content text,p_ocr_missing_pages integer
+) returns boolean language plpgsql security invoker set search_path=public,pg_temp as $$
+begin
+  if not public.publish_document_text(p_version_id,p_revision,p_text,p_sha256,p_textless_pages) then
+    return false;
+  end if;
+  update public.document_version_texts set ocr_content=p_ocr_content,ocr_missing_pages=p_ocr_missing_pages
+    where version_id=p_version_id and source_revision=p_revision;
+  return found;
+end;
+$$;
+
+-- Existing scans stay ready and readable while their independent OCR pass runs.
+create or replace function public.backfill_document_scan_text(p_limit integer default 100)
+returns integer language sql security invoker set search_path=public,pg_temp as $$
+  with candidates as (
+    select v.id,v.text_revision from public.document_version_texts t
+    join public.document_versions v on v.id=t.version_id and v.text_revision=t.source_revision
+    join public.documents d on d.id=v.document_id
+    where t.status='ready' and t.extractor_version=1 and t.textless_page_count>0 and t.ocr_missing_pages is null
+      and lower(coalesce(v.file_type,''))='pdf' and v.deleted_at is null and v.storage_path is not null and d.archived_at is null
+      and not exists(select 1 from public.db_jobs j where j.dedupe_key='document.text:'||v.id||':'||v.text_revision
+        and j.status in ('pending','running'))
+    order by (v.id=d.current_version_id) desc,v.id
+    limit least(greatest(coalesce(p_limit,100),1),500)
+    for update of v skip locked
+  ), queued as (
+    insert into public.db_jobs(kind,payload,dedupe_key,max_attempts)
+      select 'document.extract_text',jsonb_build_object('versionId',id,'revision',text_revision,'ocrBackfill',true),
+        'document.text:'||id||':'||text_revision,3 from candidates
+      on conflict do nothing returning 1
+  ) select count(*)::integer from queued;
+$$;
+
+revoke all on function public.publish_document_scan_text(uuid,uuid,text,text,integer,text,integer),
+  public.backfill_document_scan_text(integer) from public,anon,authenticated;
+grant execute on function public.publish_document_scan_text(uuid,uuid,text,text,integer,text,integer),
+  public.backfill_document_scan_text(integer) to service_role;
+
 create or replace function public.find_document_text(
   p_user_id text,p_user_email text,p_workspace text,p_scope text,p_query text,
   p_project_id uuid default null,p_document_id uuid default null,p_version_id uuid default null,
@@ -11755,23 +11799,25 @@ begin
       count(*) filter(where t.status='ready') indexed_versions,
       count(*) filter(where t.status='failed') failed_versions,
       count(*) filter(where t.status is null or t.status in ('pending','processing')) pending_versions,
-      count(*) filter(where t.status='ready' and t.textless_page_count>0) versions_needing_ocr
+      count(*) filter(where t.status='ready' and coalesce(t.ocr_missing_pages,t.textless_page_count)>0) versions_needing_ocr
     -- Each eligible version's text is one primary-key probe (OFFSET 0 keeps
     -- the subquery from being flattened). Joined freely, a reused generic
     -- plan scanned the text table, or its trigram index, across all tenants.
     from eligible e left join lateral (
-      select item.status,item.textless_page_count from public.document_version_texts item
+      select item.status,item.textless_page_count,item.ocr_missing_pages from public.document_version_texts item
       where item.version_id=e.version_id and item.source_revision=e.text_revision and item.extractor_version=1
       offset 0
     ) t on true
   ), hits as (
-    select e.*,t.text_content,strpos(lower(t.text_content),lower(p_query)) pos
+    select e.*,t.search_text,t.is_ocr,strpos(lower(t.search_text),lower(p_query)) pos
     from eligible e cross join lateral (
-      select item.text_content from public.document_version_texts item
+      select candidate.search_text,candidate.is_ocr
+      from public.document_version_texts item
+      cross join lateral (values (item.text_content,false),(item.ocr_content,true)) candidate(search_text,is_ocr)
       where item.version_id=e.version_id and item.source_revision=e.text_revision
-        and item.status='ready' and item.extractor_version=1 and lower(item.text_content) like
+        and item.status='ready' and item.extractor_version=1 and lower(candidate.search_text) like
           '%'||replace(replace(replace(lower(p_query),'\','\\'),'%','\%'),'_','\_')||'%' escape '\'
-      offset 0
+      order by candidate.is_ocr limit 1
     ) t
     order by e.document_id,e.version_id limit page_limit+1 offset p_offset
   ), page as (
@@ -11784,7 +11830,7 @@ begin
       'revision',text_revision,'filename',filename,'file_type',file_type,'storage_path',storage_path,
       'library_kind',library_kind,'start_char',pos-1,'end_char',pos-1+char_length(p_query),
       'excerpt_start_char',greatest(pos-161,0),
-      'excerpt',substring(text_content from greatest(pos-160,1) for char_length(p_query)+320)
+      'is_ocr',is_ocr,'excerpt',substring(search_text from greatest(pos-160,1) for char_length(p_query)+320)
     ) order by document_id,version_id) from page),'[]'::jsonb)) into result;
   return result;
 end;
@@ -12558,5 +12604,6 @@ insert into public.schema_migrations (filename) values
   ('20261107_01_playbook_review_publication.sql'),
   ('20261116_01_tabular_cache_revisions.sql'),
   ('20261118_01_connector_write_approval_default.sql'),
-  ('20261127_01_support_raster_document_uploads.sql')
+  ('20261127_01_support_raster_document_uploads.sql'),
+  ('20261129_01_document_scan_text.sql')
 on conflict (filename) do nothing;

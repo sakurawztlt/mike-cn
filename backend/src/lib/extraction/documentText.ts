@@ -1,3 +1,4 @@
+import { recognizeScannedPdfPages } from "./pdfOcr";
 import { extractDocxBodyText } from "../docxTrackedChanges";
 import { extractPdfTextForIndex } from "../pdfText";
 import { docxToPdf } from "../convert";
@@ -6,9 +7,16 @@ import { spreadsheetToLLMText } from "../spreadsheet";
 import { isSpreadsheetDocumentType, requiresLibreOfficeTextExtraction } from "../documentTypes";
 
 /** Complete text, using the same accepted DOCX view as the edit matcher. */
-export async function extractDocumentText(raw: ArrayBuffer, fileType: string) {
+export async function extractDocumentText(raw: ArrayBuffer, fileType: string): Promise<{
+  text: string; textlessPageCount: number | null; ocr?: Awaited<ReturnType<typeof recognizeScannedPdfPages>>;
+}> {
   const type = fileType.toLowerCase();
-  if (type === "pdf") return extractPdfTextForIndex(raw);
+  if (type === "pdf") {
+    const { scanPages, ...extract } = await extractPdfTextForIndex(raw, true);
+    return scanPages?.length
+      ? { ...extract, ocr: await recognizeScannedPdfPages(raw, scanPages) }
+      : extract;
+  }
   if (requiresLibreOfficeTextExtraction(type)) {
     const pdf = await docxToPdf(Buffer.from(raw));
     return extractPdfTextForIndex(Uint8Array.from(pdf).buffer);

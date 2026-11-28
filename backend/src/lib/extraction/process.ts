@@ -9,7 +9,8 @@ process.on("message", (request: { op: ExtractionOp; bytes: ArrayBuffer; fileType
       const result = await EXTRACTION_OPS[request.op](request.bytes, request.fileType);
       const text = typeof result === "string" ? result : result.text;
       // Bound IPC output before it can allocate a large string in the parent.
-      if (Buffer.byteLength(text) > EXTRACTION_MAX_TEXT_BYTES) {
+      const ocr = typeof result === "object" && "ocr" in result ? result.ocr?.text : undefined;
+      if (Buffer.byteLength(text) + Buffer.byteLength(ocr ?? "") > EXTRACTION_MAX_TEXT_BYTES) {
         throw new ExtractionLimitError("extracted text exceeds 16 MB");
       }
       process.send?.({ ok: true, result });

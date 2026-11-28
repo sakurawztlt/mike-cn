@@ -339,7 +339,9 @@ async function readPdfPages(buf: ArrayBuffer): Promise<PdfReadResult> {
 }
 
 /** Strict extraction for persisted search: unreadable is not a successful blank. */
-export async function extractPdfTextForIndex(buf: ArrayBuffer): Promise<{ text: string; textlessPageCount: number }> {
+export async function extractPdfTextForIndex(buf: ArrayBuffer, includeScanPages = false): Promise<{
+  text: string; textlessPageCount: number; scanPages?: number[];
+}> {
   const read = await readPdfPages(buf);
   if (!read.pages) {
     throw new AppError("extraction.pdf_parse_failed", "document_text_pdf_unreadable", {
@@ -347,10 +349,11 @@ export async function extractPdfTextForIndex(buf: ArrayBuffer): Promise<{ text: 
     });
   }
   const { pages } = read;
-  const textlessPageCount = pages.filter((page) => page.empty).length;
+  const scanPages = pages.flatMap((page, index) => page.empty ? [index + 1] : []);
   return {
-    text: textlessPageCount === pages.length ? "" : pages.map((page) => page.text).join("\n\n"),
-    textlessPageCount,
+    text: scanPages.length === pages.length ? "" : pages.map((page) => page.text).join("\n\n"),
+    textlessPageCount: scanPages.length,
+    ...(includeScanPages && { scanPages }),
   };
 }
 

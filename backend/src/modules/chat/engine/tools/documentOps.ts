@@ -1315,10 +1315,13 @@ export async function readDocumentContent(
         return "Document could not be read.";
       }
       emitDocRead();
-      const notice = stored.textless_page_count
-        ? `[${stored.textless_page_count} page(s) have no text layer and need OCR. Search coverage is incomplete.]\n\n`
-        : "";
-      return remember(notice + (stored.text ?? ""));
+      const scanned = stored.textless_page_count && docInfo.file_type.toLowerCase() === "pdf" && docInfo.storage_path
+        ? await opts?.supplyScannedPdf?.({ storagePath: docInfo.storage_path })
+        : undefined;
+      const notice = stored.textless_page_count && !scanned?.supplied
+        ? `[${stored.textless_page_count} page(s) have no native text layer. Verify any OCR match against the original.]`
+        : null;
+      return remember([scanned?.note, notice, stored.text].filter(Boolean).join("\n\n"));
     }
 
     if (rasterDocumentContentType(docInfo.file_type)) {

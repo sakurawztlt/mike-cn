@@ -6,7 +6,7 @@ export type DocumentTextMatch = {
   document_id: string; version_id: string; version_number: number | null;
   revision: string; filename: string; file_type: string; storage_path: string;
   library_kind: string; start_char: number; end_char: number;
-  excerpt_start_char: number; excerpt: string;
+  excerpt_start_char: number; excerpt: string; is_ocr?: boolean;
 };
 export type DocumentTextSearch = {
   matches: DocumentTextMatch[];

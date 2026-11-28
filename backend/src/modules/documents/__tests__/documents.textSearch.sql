@@ -68,6 +68,18 @@ begin
   perform pg_temp.assert_true(jsonb_array_length(r->'matches')=1 and r#>>'{matches,0,document_id}'=template::text,'template scope is separate');
   r:=public.find_document_text(owner_id::text,'','personal','library','consent');
   perform pg_temp.assert_true(jsonb_array_length(r->'matches')=1 and (r#>>'{coverage,versions_needing_ocr}')::int=1,'library scope reports OCR gaps');
+  update public.db_jobs set status='done',finished_at=now()
+    where kind='document.extract_text' and payload->>'versionId'=lv::text;
+  perform pg_temp.assert_true(public.backfill_document_scan_text(1)=1,'queues an existing scan for OCR');
+  perform pg_temp.assert_true(public.backfill_document_scan_text(1)=0,'existing OCR backfill is idempotent');
+  perform pg_temp.assert_true(public.read_document_text(owner_id::text,'',library_doc,lv)->>'text'='Library consent','backfill leaves native text ready');
+  perform public.publish_document_scan_text(lv,revision,'Library consent','hash',2,
+    E'[Page 2 OCR]\n付款确认书 OCR-TEST','0'::integer);
+  r:=public.find_document_text(owner_id::text,'','personal','library','付款确认书');
+  perform pg_temp.assert_true((r#>>'{matches,0,is_ocr}')::boolean and (r#>>'{coverage,versions_needing_ocr}')::int=0,'finds OCR with separate provenance');
+  r:=public.find_document_text(reader_id::text,'','personal','library','付款确认书');
+  perform pg_temp.assert_true(jsonb_array_length(r->'matches')=0,'OCR follows library access controls');
+  perform pg_temp.assert_true(public.read_document_text(owner_id::text,'',library_doc,lv)->>'text'='Library consent','OCR cannot enter the exact-quote text channel');
   r:=public.find_document_text(reader_id::text,'','personal','templates','consent');
   perform pg_temp.assert_true((r#>>'{coverage,total_versions}')::int=0,'another user cannot search library templates');
   perform pg_temp.assert_true(public.read_document_text(owner_id::text,'',template,lv) is null,'version must belong to requested document');

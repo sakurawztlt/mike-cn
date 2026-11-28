@@ -26,17 +26,21 @@ export async function handleDocumentExtractText(db: Db, job: DbJob): Promise<voi
         await markDocumentTextFailed(db, job, "too_large");
         return;
       }
-      const { data: claim, error: claimError } = await db.from("document_version_texts")
-        .update({ status: "processing", error_code: null, updated_at: new Date().toISOString() })
-        .eq("version_id", versionId).eq("source_revision", revision)
-        .in("status", ["pending", "processing", "failed"]).select("version_id").maybeSingle();
+      const scanBackfill = job.payload.ocrBackfill === true && fileType.toLowerCase() === "pdf";
+      const claimQuery = scanBackfill
+        ? db.from("document_version_texts").select("version_id").eq("status", "ready").is("ocr_missing_pages", null)
+        : db.from("document_version_texts")
+          .update({ status: "processing", error_code: null, updated_at: new Date().toISOString() })
+          .in("status", ["pending", "processing", "failed"]).select("version_id");
+      const { data: claim, error: claimError } = await claimQuery
+        .eq("version_id", versionId).eq("source_revision", revision).maybeSingle();
       if (claimError) throw claimError;
       if (!claim) return; // already published, replaced, or deleted
       const raw = await downloadFile(version.storage_path);
       if (!raw) throw new Error("document_text_source_unavailable");
       const hash = createHash("sha256").update(Buffer.from(raw)).digest("hex");
       if (version.content_sha256 && version.content_sha256 !== hash) throw new Error("document_text_source_changed");
-      let extracted: { text: string; textlessPageCount: number | null };
+      let extracted: { text: string; textlessPageCount: number | null; ocr?: { text: string; missingPages: number } };
       try {
         extracted = await extract("documentText", raw, { fileType });
       } catch (err) {
@@ -50,12 +54,19 @@ export async function handleDocumentExtractText(db: Db, job: DbJob): Promise<voi
         await markDocumentTextFailed(db, job, "too_large");
         return;
       }
-      const { text, textlessPageCount } = extracted;
-      const { error: publishError } = await db.rpc("publish_document_text", {
+      const { text, textlessPageCount, ocr } = extracted;
+      const args = {
         p_version_id: versionId, p_revision: revision,
         // PostgreSQL text cannot contain NUL; do not truncate otherwise.
         p_text: text.replaceAll("\0", ""), p_sha256: hash, p_textless_pages: textlessPageCount,
-      });
+      };
+      const { error: publishError } = ocr || scanBackfill
+        ? await db.rpc("publish_document_scan_text", {
+          ...args,
+          p_ocr_content: ocr?.text.replaceAll("\0", "") ?? "",
+          p_ocr_missing_pages: ocr?.missingPages ?? textlessPageCount ?? 0,
+        })
+        : await db.rpc("publish_document_text", args);
       if (publishError) throw publishError;
     });
   } catch (error) {
