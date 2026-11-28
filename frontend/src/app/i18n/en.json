@@ -9,5 +9,15 @@
   "松开鼠标添加文件": "Drop to add files",
   "拖放文件到这里，也可以点击 Upload 选择文件。": "Drop files here, or use Upload to choose them.",
   "移除": "Remove",
-  "移除 {0}": "Remove {0}"
+  "移除 {0}": "Remove {0}",
+  "快照标为现行": "Current in snapshot",
+  "历史修订版本": "Earlier version",
+  "已废止版本": "Repealed version",
+  "快照标为尚未施行": "Not yet effective in snapshot",
+  "效力待核验": "Status requires verification",
+  "当日尚未施行": "Not yet effective on this date",
+  "当日已废止或已有后续版本施行": "Repealed or superseded by this date",
+  "当日效力待核验": "Status on this date requires verification",
+  "目标日期超出已核验范围，须核对该日效力": "Date outside verified coverage. Confirm status for this date.",
+  "当日版本候选，仍须核对过渡规定": "Possible applicable version. Check transitional provisions."
 }

@@ -3,6 +3,7 @@ import type { Operation } from "@mike/client";
 import { settleWithConcurrency } from "@mike/client";
 import type {
     TabularReviewHistoryStatus,
+    ChinaLegalSearchResult,
     AuditActor,
     AuditActorPage,
     OrgMemberHandover,
@@ -3119,6 +3120,17 @@ export async function leaveChat(chatId: string): Promise<void> {
 
 export async function deleteChat(chatId: string): Promise<void> {
     await apiRequest("chat.turn", `/chat/${chatId}`, { method: "DELETE" });
+}
+
+export async function searchChinaLegalLibrary(
+    query: { query: string; kind: "law" | "case"; law?: string; article?: string; as_of?: string },
+    signal?: AbortSignal,
+): Promise<ChinaLegalSearchResult> {
+    const params = new URLSearchParams({ query: query.query, kind: query.kind });
+    if (query.law) params.set("law", query.law);
+    if (query.article) params.set("article", query.article);
+    if (query.as_of) params.set("as_of", query.as_of);
+    return apiRequest("documents.directory", `/documents/china-legal/search?${params}`, { signal });
 }
 
 const panelDocumentRequests = new Map<string, Promise<PanelDocument>>();

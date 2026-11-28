@@ -5,10 +5,10 @@ import { listProjectsPage } from "@/app/lib/mikeApi";
 import { ToastViewportUI, clearToasts } from "@mike/ui";
 import { AppSidebar } from "./AppSidebar";
 
-const { signOut } = vi.hoisted(() => ({ signOut: vi.fn() }));
+const { signOut, push } = vi.hoisted(() => ({ signOut: vi.fn(), push: vi.fn() }));
 
 vi.mock("next/navigation", () => ({
-    useRouter: () => ({ push: vi.fn() }),
+    useRouter: () => ({ push }),
     usePathname: () => "/assistant",
 }));
 
@@ -64,7 +64,18 @@ describe("AppSidebar failures", () => {
     });
 
     afterEach(() => {
+        vi.unstubAllGlobals();
         clearToasts();
+    });
+
+    it.each([390, 1200])("opens the legal library and closes the sidebar only on mobile (%s px)", async (width) => {
+        vi.stubGlobal("innerWidth", width);
+        const onToggle = vi.fn();
+        const user = userEvent.setup();
+        render(<AppSidebar isOpen onToggle={onToggle} />);
+        await user.click(screen.getByRole("button", { name: "China Legal Library" }));
+        expect(push).toHaveBeenCalledWith("/legal-research");
+        expect(onToggle).toHaveBeenCalledTimes(width < 768 ? 1 : 0);
     });
 
     // The old catch emptied the section, so a failed request looked exactly

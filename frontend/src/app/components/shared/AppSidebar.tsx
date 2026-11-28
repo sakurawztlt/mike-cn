@@ -13,6 +13,7 @@ import {
 } from "react";
 import {
   PanelLeft,
+  Scale,
   Check,
   ChevronsUpDown,
   ChevronDown,
@@ -79,6 +80,7 @@ const WORKSPACE_HOME = "/assistant";
 const NAV_ITEMS = [
     { href: "/assistant", label: "Assistant", icon: ChatSkeuoIcon },
     { href: "/ide", label: "IDE", icon: IdeSkeuoIcon },
+    { href: "/legal-research", label: "China Legal Library", icon: Scale },
     { href: "/projects", label: "Projects", icon: FolderSkeuoIcon },
     { href: "/library", label: "Library", icon: LibrarySkeuoIcon },
     {
@@ -582,9 +584,13 @@ export function AppSidebar({ isOpen, onToggle }: AppSidebarProps) {
                             return (
                                 <div key={href} className="px-1.5 py-0.5">
                                     <button
-                                        onClick={() => router.push(href)}
+                                        onClick={() => {
+                                            if (isOpen && window.innerWidth < 768) onToggle();
+                                            router.push(href);
+                                        }}
                                         title={!isOpen ? tUi(label) : ""}
                                         aria-label={tUi(label)}
+                                        aria-current={isActive ? "page" : undefined}
                                         className={cn(
                                             "w-full h-8 flex items-center gap-2 px-2 py-2 rounded-md transition-colors text-left",
                                             isActive
