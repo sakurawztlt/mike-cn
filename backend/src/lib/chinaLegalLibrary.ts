@@ -100,13 +100,21 @@ export function chinaLawCitation(law: LawVersion, asOf?: string, snapshot?: stri
   };
 }
 
+const noLongerGuiding = [
+  { numbers: [9, 20], effective_at: "2021-01-01", notice_url: "https://www.court.gov.cn/fabu/xiangqing/282441.html" },
+  { numbers: [123, 136, 139, 204], effective_at: "2026-08-15", notice_url: "https://www.court.gov.cn/fabu/xiangqing/508031.html" },
+];
+
 export function chinaCaseCitation(item: CasePublication) {
+  const number = Number(/^指导(?:性)?案例\s*(\d+)\s*号/.exec(item.title.normalize("NFKC").trim())?.[1]);
+  const notice = noLongerGuiding.find((row) => row.numbers.includes(number));
   return {
     source_id: `${CHINA_LEGAL_ID_PREFIX}case:${item.id}`,
     kind: "guiding_case_publication" as const,
     title: item.title,
     url: item.url,
     published_at: item.date,
+    ...(notice && { no_longer_guiding: { effective_at: notice.effective_at, notice_url: notice.notice_url } }),
   };
 }
 

@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { DatabaseSync } from "node:sqlite";
-import { casesUrl, fetchCaseCatalogue } from "./china-legal-publications.mjs";
+import { casesUrl, fetchCaseCatalogue, numberedCaseCoverage } from "./china-legal-publications.mjs";
 
 const snapshot = "2026-09-30";
 const archiveName = `chinalaw-public-${snapshot}-sqlite.tar.gz`;
@@ -94,6 +94,7 @@ try {
     info.run("law_license", await readFile(join(stage, "LICENSE"), "utf8"));
     info.run("case_catalogue", casesUrl);
     info.run("case_checked_at", new Date().toISOString());
+    info.run("case_numbered_coverage", JSON.stringify(numberedCaseCoverage(cases)));
     database.exec("COMMIT");
     const lawCount = database.prepare("SELECT count(*) AS count FROM laws").get().count;
     const articleCount = database.prepare("SELECT count(*) AS count FROM articles").get().count;

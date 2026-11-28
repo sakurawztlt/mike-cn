@@ -101,6 +101,7 @@ export type ChinaLegalSearchHit = {
   | {
       kind: "guiding_case_publication";
       published_at: string | null;
+      no_longer_guiding?: { effective_at: string; notice_url: string };
     }
 );
 
@@ -447,6 +448,7 @@ export type DocumentSearchEvent = {
   query: string;
   offset: number;
   match_count?: number;
+  ocr_match_count?: number;
   next_offset?: number | null;
   coverage?: {
     total_versions: number;

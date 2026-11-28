@@ -3,7 +3,8 @@ import { parseHTML } from "linkedom";
 const courtOrigin = "https://www.court.gov.cn";
 export const casesUrl = courtOrigin + "/fabu/gengduo/151.html";
 const courtPage = /^\/(?:fabu|zixun|shenpan)\/xiangqing\/(\d+)\.html$/;
-const listPage = /^\/fabu\/gengduo\/151(?:_\d+)?\.html$/;
+const legacyCasesUrl = courtOrigin + "/shenpan/gengduo/77.html";
+const listPage = /^\/(?:fabu\/gengduo\/151|shenpan\/gengduo\/77)(?:_\d+)?\.html$/;
 const mojOrigin = "https://xzfg.moj.gov.cn";
 const isoDate = /\d{4}-\d{2}-\d{2}/;
 
@@ -17,10 +18,10 @@ async function readOfficialPage(url) {
   return parseHTML(await response.text()).document;
 }
 
-export async function fetchCaseCatalogue() {
+async function fetchCaseListing(start) {
   const cases = new Map();
   const visited = new Set();
-  let page = casesUrl;
+  let page = start;
   while (page) {
     const url = new URL(page);
     if (url.origin !== courtOrigin || !listPage.test(url.pathname) || visited.has(page) || visited.size >= 40) {
@@ -45,6 +46,34 @@ export async function fetchCaseCatalogue() {
   }
   if (cases.size < 100 || visited.size < 2) throw new Error("The court catalogue result is incomplete");
   return [...cases.values()];
+}
+
+export async function fetchCaseCatalogue() {
+  // The older judicial-work column carries the early cases that the
+  // authoritative-publications column does not list individually.
+  const [legacy, current] = await Promise.all([fetchCaseListing(legacyCasesUrl), fetchCaseListing(casesUrl)]);
+  const merged = [...new Map([...legacy, ...current].map((item) => [item.id, item])).values()];
+  if (numberedCaseCoverage(merged).missingNumbers.includes(45)) {
+    // The batch notice identifies No. 45; the Hubei court site hosts
+    // the complete early-case compilation. The source reader checks the exact URL and title.
+    merged.push({
+      id: "reprint-45",
+      title: "指导案例45号：北京百度网讯科技有限公司诉青岛奥商网络技术有限公司等不正当竞争纠纷案",
+      date: "2015-04-15",
+      url: "https://xcxfy.hbfy.gov.cn/upload/file/20180307/6365600900432411979655274.pdf",
+    });
+  }
+  return merged;
+}
+
+export function numberedCaseCoverage(cases) {
+  const numbers = new Set(cases.flatMap(({ title }) => {
+    const match = /^指导(?:性)?案例\s*(?:第\s*)?(\d+)\s*号/.exec(title.normalize("NFKC").trim());
+    return match ? [Number(match[1])] : [];
+  }));
+  const last = Math.max(0, ...numbers);
+  return { numberedCases: numbers.size, lastNumber: last,
+    missingNumbers: Array.from({ length: last }, (_, index) => index + 1).filter((number) => !numbers.has(number)) };
 }
 
 function regulationEntry(row) {

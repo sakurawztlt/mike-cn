@@ -103,16 +103,28 @@ export async function readChinaLegalDocument(
   try {
     const page = await readWebPage(item.url, { signal: options.signal });
     const finalUrl = new URL(page.url);
-    if (finalUrl.origin !== "https://www.court.gov.cn" ||
-        !finalUrl.pathname.endsWith(`/xiangqing/${item.id}.html`) || !page.text.trim()) {
-      return { ok: false, error: "官方发布页无法按原编号核验，请打开原链接。", reference };
+    const reprint = item.id === "reprint-45";
+    const official = finalUrl.origin === "https://www.court.gov.cn" &&
+      finalUrl.pathname.endsWith(`/xiangqing/${item.id}.html`);
+    let body = page.text;
+    if (reprint && finalUrl.href === "https://xcxfy.hbfy.gov.cn/upload/file/20180307/6365600900432411979655274.pdf") {
+      // The table of contents puts the case title on the same line. Match the
+      // standalone case heading and stop at the following case.
+      const heading = /^[ \t]*指导案例[ \t]*45[ \t]*号[ \t]*$/mu.exec(body);
+      const next = heading && /^[ \t]*指导案例[ \t]*46[ \t]*号[ \t]*$/mu.exec(body.slice(heading.index + heading[0].length));
+      body = heading && next ? body.slice(heading.index, heading.index + heading[0].length + next.index).trim() : "";
+      if (!/裁判\s*要点/u.test(body)) body = "";
+    } else if (!official) {
+      body = "";
     }
+    if (!body.trim()) return { ok: false, error: "官方发布页无法按原编号核验，请打开原链接。", reference };
     return {
-      ok: true, reference, selectedText: page.text,
+      ok: true, reference, selectedText: body,
       source: buildSource(documentId, item.title, "case", item.url, [
-        { label: "出处", value: "最高人民法院 · 指导性案例发布栏目" },
+        { label: "出处", value: reprint ? "湖北法院网 · 最高人民法院指导性案例全编（1–56 号）" : "最高人民法院 · 指导性案例发布栏目" },
         ...(item.date ? [{ label: "发布日期", value: item.date }] : []),
-      ], page.text),
+        ...(reference.no_longer_guiding ? [{ label: "参照状态", value: `${reference.no_longer_guiding.effective_at} 起不再参照` }] : []),
+      ], body),
     };
   } catch (error) {
     if (options.signal?.aborted) throw error;

@@ -7,7 +7,7 @@ export const CHINA_LEGAL_SEARCH = {
   type: "function",
   function: {
     name: "search_cn_legal_sources",
-    description: "Search the local Mainland China statute corpus and the Supreme People's Court's official guiding-case catalogue. For exact statutes, pass law and optionally article and as_of; returns source IDs for available versions. For guiding cases, use short title keywords or the guidance number. Search hits are research leads; read the selected source before citing it.",
+    description: "Search the local Mainland China statute corpus and the Supreme People's Court's official guiding-case catalogue. For exact statutes, pass law and optionally article and as_of; returns source IDs for available versions. For guiding cases, use short title keywords or the guidance number. Search hits are research leads; read the selected source before citing it. If no_longer_guiding is present, distinguish the historical publication from present applicability and cite the linked SPC notice when discussing that status.",
     parameters: {
       type: "object",
       properties: {

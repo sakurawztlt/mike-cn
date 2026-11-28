@@ -3,7 +3,7 @@ import { chmod, copyFile, mkdtemp, rename, rm, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { fetchCaseCatalogue, fetchRecentRegulations, fetchRegulation } from "./china-legal-publications.mjs";
+import { fetchCaseCatalogue, fetchRecentRegulations, fetchRegulation, numberedCaseCoverage } from "./china-legal-publications.mjs";
 
 const output = resolve(process.argv[2] || process.env.MIKE_CN_LEGAL_DB || join(homedir(), ".local/share/mike-cn/legal.sqlite"));
 const original = await stat(output);
@@ -71,10 +71,12 @@ try {
     setInfo.run("moj_latest_published", recent[0]?.published ?? since);
     setInfo.run("moj_checked_at", checkedAt);
     setInfo.run("case_checked_at", checkedAt);
+    const coverage = numberedCaseCoverage(db.prepare("SELECT title FROM cases").all());
+    setInfo.run("case_numbered_coverage", JSON.stringify(coverage));
     db.exec("COMMIT");
     if (db.prepare("PRAGMA quick_check").get().quick_check !== "ok") throw new Error("The updated SQLite snapshot failed its integrity check");
     console.log(JSON.stringify({ administrativeRegulationsAdded: added, regulationPublicationsChecked: recent.length,
-      caseChanges, casePublicationsChecked: cases.length, checkedAt }));
+      caseChanges, casePublicationsChecked: cases.length, ...coverage, checkedAt }));
   } finally {
     db.close();
   }
