@@ -8,10 +8,38 @@ import {
   getChinaLegalLibrary,
   loadChinaCase,
   loadChinaLaw,
+  searchChinaLegalLibrary,
 } from "../../lib/chinaLegalLibrary";
 import type { ExternalSource, SourceDocument } from "../../lib/sourceDocuments";
 import { readWebPage } from "../../lib/webSearch/pageReader";
 import type { SourceProvider } from "./sourceDocuments.types";
+
+function inputText(value: unknown) {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+export function searchChinaLegalSources(args: Record<string, unknown>) {
+  const query = inputText(args.query);
+  const law = inputText(args.law);
+  const article = inputText(args.article);
+  const asOf = inputText(args.as_of);
+  const kind = args.kind ?? (law ? "law" : "all");
+  if ((!query && !law) || query.length > 300 || law.length > 200 || article.length > 40 ||
+      (kind !== "law" && kind !== "case" && kind !== "all")) {
+    return { error: "请输入简短的检索词或法规名。" };
+  }
+  if (kind === "case" && !query) return { error: "请输入案例标题关键词或指导性案例编号。" };
+  if ((article || asOf) && !law) return { error: "按条号或时点检索时，请同时提供法规名称。" };
+  if (asOf) {
+    const date = new Date(asOf);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(asOf) || !Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== asOf) {
+      return { error: "请填写有效的 YYYY-MM-DD 日期。" };
+    }
+  }
+  const db = getChinaLegalLibrary();
+  if (!db) return { error: "当前实例尚未安装中国法资料库。", unavailable: true as const };
+  return searchChinaLegalLibrary(db, { query, kind, law: law || undefined, article: article || undefined, asOf: asOf || undefined });
+}
 
 function buildSource(
   documentId: string,

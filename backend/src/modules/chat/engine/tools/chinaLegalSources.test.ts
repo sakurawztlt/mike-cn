@@ -57,7 +57,8 @@ describe("China legal sources", () => {
     const result = searchChinaLegalSources({ law: "《公司法》", article: "第47条", as_of: "2020-01-02" });
     expect(result).toMatchObject({ hits: [
       expect.objectContaining({ source_id: oldId, next_version_effective_at: "2024-07-01",
-        article_found: true, as_of_status: "当日版本候选，仍须核对过渡规定" }),
+        article_found: true, article: "第四十七条", text_excerpt: "第四十七条　历史版本测试正文。",
+        as_of_status: "当日版本候选，仍须核对过渡规定" }),
       expect.objectContaining({ source_id: currentId, as_of_status: "当日尚未施行" }),
     ] });
     expect(searchChinaLegalSources({ law: "某法规", as_of: "2024-01-01" })).toMatchObject({ hits: [{
@@ -85,6 +86,15 @@ describe("China legal sources", () => {
     } });
     expect((await readChinaLegalSource({ source_id: oldId, article: "48" })).ok).toBe(false);
   });
+
+  it.each(["167", "指导案例第１６７号", "指导性案例 第167号"])(
+    "finds the same indexed case by number when searched as %s",
+    (query) => {
+      expect(searchChinaLegalSources({ kind: "case", query })).toMatchObject({
+        hits: [{ source_id: caseId, url: caseUrl }],
+      });
+    },
+  );
 
   it("registers an official case as a citable source through the normal chat tool dispatcher", async () => {
     expect(searchChinaLegalSources({ kind: "case", query: "指导性案例167号" })).toMatchObject({ hits: [

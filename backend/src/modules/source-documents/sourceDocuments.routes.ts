@@ -20,11 +20,25 @@ import {
   resolveWorkspaceFilter,
   sendWorkspaceFailure,
 } from "../../lib/workspace";
-import { getSourceDocument } from "./sourceDocuments.service";
+import { getSourceDocument, searchChinaLegalSources } from "./sourceDocuments.service";
 
 export const sourceDocumentsRouter = Router();
 
 sourceDocumentsRouter.use(requireAuth);
+
+sourceDocumentsRouter.get("/china-legal/search", asyncRoute(async (req, res) => {
+  const result = searchChinaLegalSources({
+    query: req.query.query,
+    kind: req.query.kind,
+    law: req.query.law,
+    article: req.query.article,
+    as_of: req.query.as_of,
+  });
+  if ("error" in result) {
+    return res.status(result.unavailable ? 503 : 400).json({ detail: result.error });
+  }
+  return res.json(result);
+}));
 
 sourceDocumentsRouter.get("/:documentId", asyncRoute(async (req, res) => {
   try {

@@ -78,6 +78,37 @@ export type SourceDocument = {
   version_number?: number | null;
 };
 
+export type ChinaLegalCoverage = {
+  law_snapshot: string | null;
+  moj_checked_at: string | null;
+  case_checked_at: string | null;
+};
+
+export type ChinaLegalSearchHit = {
+  source_id: string;
+  title: string;
+  url: string;
+} & (
+  | {
+      kind: "legislation";
+      effective_at: string | null;
+      snapshot_status: string;
+      as_of_status?: string;
+      article_found?: boolean;
+      article?: string;
+      text_excerpt?: string;
+    }
+  | {
+      kind: "guiding_case_publication";
+      published_at: string | null;
+    }
+);
+
+export type ChinaLegalSearchResult = {
+  coverage: ChinaLegalCoverage;
+  hits: ChinaLegalSearchHit[];
+};
+
 /**
  * Per-quote verification result. `start_char`/`end_char` index into the
  * EXTRACTED source text (not the raw file bytes) and are only present for

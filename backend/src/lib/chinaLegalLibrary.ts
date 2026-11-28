@@ -1,3 +1,4 @@
+import type { ChinaLegalSearchResult } from "@mike/contracts";
 import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -136,11 +137,11 @@ function searchLawBody(db: DatabaseSync, terms: string[]) {
   const literals = terms.filter((term) => !indexed.includes(term));
   const table = indexed.length ? "article_search JOIN articles a ON a.rowid = article_search.rowid" : "articles a";
   const predicates = [...(indexed.length ? ["article_search MATCH ?"] : []), ...literals.map(() => "instr(a.text, ?) > 0")];
-  const rows = db.prepare(`SELECT ${LAW_RECORD}, a.number_display AS article, a.text AS article_text
+  const rows = db.prepare(`SELECT ${LAW_RECORD}, a.number, a.number_display, a.text
     FROM ${table} JOIN laws l ON l.id = a.law_id WHERE ${predicates.join(" AND ")}
     ORDER BY l.status = 'current' DESC, ${indexed.length ? "article_search.rank," : ""} l.effective_at DESC LIMIT 12`)
-    .all(...(indexed.length ? [ftsQuery] : []), ...literals) as unknown as (LawVersion & { article: string; article_text: string })[];
-  return rows.map((row) => ({ ...chinaLawCitation(row), article: row.article, text_excerpt: row.article_text.slice(0, 180) }));
+    .all(...(indexed.length ? [ftsQuery] : []), ...literals) as unknown as (LawVersion & Article)[];
+  return rows.map((row) => ({ ...chinaLawCitation(row), article: row.number_display, text_excerpt: formatChinaLawArticle(row).slice(0, 180) }));
 }
 
 export function searchChinaLegalLibrary(db: DatabaseSync, args: {
@@ -149,7 +150,7 @@ export function searchChinaLegalLibrary(db: DatabaseSync, args: {
   law?: string;
   article?: string;
   asOf?: string;
-}) {
+}): ChinaLegalSearchResult {
   const coverage = chinaLegalCoverage(db);
   const name = normalizedName(args.law || args.query);
   const terms = args.query.trim().normalize("NFKC").split(/\s+/).filter(Boolean).slice(0, 8);
@@ -164,11 +165,16 @@ export function searchChinaLegalLibrary(db: DatabaseSync, args: {
     laws.sort((first, second) => order(first) - order(second) ||
       (second.effective_at ?? "").localeCompare(first.effective_at ?? ""));
   }
-  const lawHits = laws.map((law) => ({
-    ...chinaLawCitation(law, args.asOf, coverage.law_snapshot),
-    ...(args.article && { article_found: !!findChinaLawArticle(db, law.id, args.article) }),
-  }));
-  const caseTerms = terms.map((term) => term.replace(/^指导(?:性)?(案例\d+号)$/, "$1"));
+  const lawHits = laws.map((law) => {
+    const article = args.article ? findChinaLawArticle(db, law.id, args.article) : undefined;
+    return {
+      ...chinaLawCitation(law, args.asOf, coverage.law_snapshot),
+      ...(args.article && { article_found: !!article }),
+      ...(article && { article: article.number_display, text_excerpt: formatChinaLawArticle(article).slice(0, 180) }),
+    };
+  });
+  const caseNumber = args.query.trim().normalize("NFKC").match(/^(?:指导(?:性)?\s*案例\s*)?(?:第\s*)?(\d{1,4})\s*号?$/)?.[1];
+  const caseTerms = caseNumber ? [`案例${Number(caseNumber)}号`] : terms;
   const cases = args.kind === "law" || !caseTerms.length ? [] : db.prepare(`SELECT * FROM cases
     WHERE ${caseTerms.map(() => "instr(title, ?) > 0").join(" AND ")} ORDER BY date DESC, id DESC LIMIT 12`)
     .all(...caseTerms) as unknown as CasePublication[];
