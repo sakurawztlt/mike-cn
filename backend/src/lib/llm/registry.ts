@@ -68,6 +68,14 @@ export function getConfiguredModel(id: string): ConfiguredModel | null {
   return loadModelRegistry().models.find((model) => model.id === id) ?? null;
 }
 
+/** PDF support is specific to the upstream endpoint and model. */
+export function supportsNativePdfInput(id: string): boolean {
+  const model = getConfiguredModel(id);
+  return !!model &&
+    new URL(model.baseUrl).origin === "https://api.hifox.xyz" &&
+    (model.apiModel ?? model.id) === "gpt-6.2-sol";
+}
+
 export type ConfiguredModelSummary = {
   id: string;
   label: string;

@@ -61,7 +61,7 @@ export const PROJECT_EXTRA_TOOLS = [
     function: {
       name: "fetch_documents",
       description:
-        "Read several available documents in one call: text for documents and visual evidence for JPEG, PNG and WebP photos. Fetch each document/version at most once per response. Use the prior result for targeted checks; find_in_document searches text only.",
+        "Read several available documents in one call: text for documents and visual evidence for photos and, where supported, scanned PDFs. Fetch each document/version at most once per response. Use the prior result for targeted checks; find_in_document searches text only.",
       parameters: {
         type: "object",
         properties: {
@@ -301,7 +301,7 @@ export const TOOLS = [
     function: {
       name: "read_document",
       description:
-        "Read an available document's text or visually inspect a JPEG, PNG or WebP photo. Always read the relevant material before answering questions about, summarising, citing from, or editing a document. Read each document/version at most once per response. Use the prior result for targeted checks; find_in_document searches text only.",
+        "Read an available document's text or visually inspect an original photo or scanned PDF when supported. Always read the relevant material before answering questions about, summarising, citing from, or editing a document. Read each document/version at most once per response. Use the prior result for targeted checks; find_in_document searches text only.",
       parameters: {
         type: "object",
         properties: {

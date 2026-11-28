@@ -1,5 +1,6 @@
 import { readChinaLegalSource, searchChinaLegalSources } from "./chinaLegalSources";
-import { readPhotoEvidence, type PhotoReadBudget } from "./photoEvidence";
+import { readVisualEvidence, type VisualReadBudget } from "./visualEvidence";
+import type { LlmToolMedia } from "../../../../lib/llm/types";
 import { rasterDocumentContentType } from "../../../../lib/documentTypes";
 import type { ConnectorApprovalItem, DocumentSearchEvent } from "@mike/contracts";
 import { textCardEvent } from "./textCard";
@@ -402,7 +403,8 @@ export async function runToolCalls(
     /** A subagent scoped to its docStore's documents: searches stay inside them. */
     documentsScoped?: boolean;
     /** Shared across the interactive turn's tool batches. Scripts receive text only. */
-    photoBudget?: PhotoReadBudget;
+    visualBudget?: VisualReadBudget;
+    nativePdfInput?: boolean;
     /**
      * The turn's abort signal. Calls run one after another, so a turn stopped
      * by Stop or a stream deadline starts none of the batch's remaining tools
@@ -435,25 +437,45 @@ export async function runToolCalls(
     caseCitationEvents,
     mcpEvents,
   } = results;
+  const { visualBudget, signal } = options;
+  const attachMedia = (callId: string, item: LlmToolMedia) => {
+    const media = (results.toolMedia ??= new Map());
+    const current = media.get(callId) ?? [];
+    media.set(callId, [...current, item]);
+  };
+  const supplyPdf = (docId: string, callId: string) => {
+    if (!options.nativePdfInput || !visualBudget) return undefined;
+    return async (source: { storagePath: string; pdf?: { original: ArrayBuffer; pageCount: number } }) => {
+      const result = await readVisualEvidence({
+        label: docId, mediaType: "application/pdf", budget: visualBudget, signal, ...source,
+      });
+      if ("error" in result) return { supplied: false, note: result.error };
+      attachMedia(callId, result.media);
+      return {
+        supplied: true,
+        note: "The original PDF is supplied as visual evidence. Inspect pages missing from the extracted text. Give page numbers and qualify unreadable details.",
+      };
+    };
+  };
   const readPhoto = async (
     docId: string,
     callId: string,
     identity: Awaited<ReturnType<typeof getTurnReadIdentity>>,
   ): Promise<string | undefined> => {
     const doc = docStore.get(docId);
-    if (!doc || !options.photoBudget || doc.search_source || !rasterDocumentContentType(doc.file_type)) return undefined;
+    if (!doc || !visualBudget || doc.search_source) return undefined;
+    const mediaType = rasterDocumentContentType(doc.file_type);
+    if (!mediaType) return undefined;
     if (!identity?.storagePath) return "This photo has no readable original file.";
-    const result = await readPhotoEvidence({
+    const result = await readVisualEvidence({
       label: docId,
-      fileType: doc.file_type,
+      mediaType,
       storagePath: identity.storagePath,
-      budget: options.photoBudget,
-      signal: options.signal,
+      budget: visualBudget,
+      signal,
     });
     if ("error" in result) return result.error;
-    const images = (results.toolImages ??= new Map());
-    const current = images.get(callId) ?? [];
-    images.set(callId, [...current, result.image]);
+    attachMedia(callId, result.media);
     turnReadState?.set(identity.key, identity);
     const read = {
       filename: doc.filename,
@@ -818,7 +840,7 @@ export async function runToolCalls(
         write,
         docIndex,
         db,
-        { readIdentity },
+        { readIdentity, supplyScannedPdf: supplyPdf(docId, tc.id) },
       );
       const filename = docStore.get(docId)?.filename;
       const documentId = docIndex?.[docId]?.document_id;
@@ -1067,7 +1089,7 @@ export async function runToolCalls(
           write,
           docIndex,
           db,
-          { readIdentity },
+          { readIdentity, supplyScannedPdf: supplyPdf(docId, tc.id) },
         );
         const filename = docStore.get(docId)?.filename ?? docId;
         if (readIdentity && turnReadState) {

@@ -12,6 +12,7 @@ import {
   type OpenAIToolSchema,
   type TokenUsage,
 } from "../../../lib/llm";
+import { supportsNativePdfInput } from "../../../lib/llm/registry";
 import { resolveRequestedModel } from "../../../lib/routerModels";
 import {
   resolveEffectiveChatModel,
@@ -573,7 +574,7 @@ export async function runLLMStream(params: {
   // one assistant response. The guard is invalidated when edit_document
   // changes that document so a post-edit verification read can still happen.
   const turnReadState: TurnReadState = new Map();
-  const photoBudget = { count: 0, bytes: 0 };
+  const visualBudget = { count: 0, bytes: 0, pdfPages: 0 };
   const courtlistenerTurnState: CourtlistenerTurnState =
     subagentRun?.courtlistenerTurnState ?? { casesByClusterId: new Map() };
   const webTurnState =
@@ -959,6 +960,7 @@ export async function runLLMStream(params: {
       orgId,
     );
     answerModel = selectedModel;
+    const nativePdfInput = supportsNativePdfInput(selectedModel);
     const delegateContext = subagentRuns && delegateContextFor(subagentRuns, selectedModel);
     const providerSearches =
       webSearch === "provider" ? providerWebSearch.reserve() : 0;
@@ -1161,7 +1163,8 @@ export async function runLLMStream(params: {
                 model: selectedModel,
                 documentLocks,
                 documentsScoped: subagentRun?.documentsScoped,
-                photoBudget: byScript ? undefined : photoBudget,
+                visualBudget: byScript ? undefined : visualBudget,
+                nativePdfInput,
                 signal,
                 results: batch,
               },
@@ -1269,8 +1272,8 @@ export async function runLLMStream(params: {
         // Binary evidence goes only to the adapter. The subagent recorder
         // above, SSE events and stored messages see the text receipt only.
         return results.map((result) => {
-          const images = completed.toolImages?.get(result.tool_use_id);
-          return images?.length ? { ...result, images } : result;
+          const media = completed.toolMedia?.get(result.tool_use_id);
+          return media?.length ? { ...result, media } : result;
         });
       },
     }).finally(() => providerWebSearch.release());

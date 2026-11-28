@@ -1215,6 +1215,10 @@ export async function readDocumentContent(
   opts?: {
     emitEvents?: boolean;
     readIdentity?: Awaited<ReturnType<typeof getTurnReadIdentity>>;
+    supplyScannedPdf?: (source: {
+      storagePath: string;
+      pdf?: { original: ArrayBuffer; pageCount: number };
+    }) => Promise<{ supplied: boolean; note: string }>;
   },
 ): Promise<string> {
   const emitEvents = opts?.emitEvents ?? true;
@@ -1329,8 +1333,12 @@ export async function readDocumentContent(
     if (db && documentId && versionId) {
       const stored = await loadVersionTextState(db, documentId, versionId, readIdentity?.storagePath);
       if (stored?.text !== null && stored?.text !== undefined) {
+        const scan = stored.textlessPageCount && readIdentity?.storagePath
+          ? await opts?.supplyScannedPdf?.({ storagePath: readIdentity.storagePath })
+          : undefined;
+        const text = scan?.supplied ? stored.text : cachedTextForModel(stored);
         emitDocRead();
-        return remember(cachedTextForModel(stored));
+        return remember([scan?.note, text].filter(Boolean).join("\n\n"));
       }
     }
 
@@ -1397,7 +1405,15 @@ export async function readDocumentContent(
           | "rawText",
       ) => extract(op, source);
       if (fileType === "pdf") {
-        text = await readIsolated("pdfForModel");
+        if (opts?.supplyScannedPdf) {
+          const view = await extract("pdfChatView", source);
+          const scan = view.notice
+            ? await opts.supplyScannedPdf({ storagePath: sourcePath, pdf: { original: source, pageCount: view.pageCount } })
+            : undefined;
+          text = [scan?.note, scan?.supplied ? null : view.notice, view.text].filter(Boolean).join("\n\n");
+        } else {
+          text = await readIsolated("pdfForModel");
+        }
         devLog(
           `[read_document] pdf extracted length=${text.length} for filename="${docInfo.filename}"`,
         );

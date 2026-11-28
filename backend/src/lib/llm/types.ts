@@ -63,12 +63,12 @@ export type NormalizedToolResult = {
     tool_use_id: string;
     content: string;
     /** Private request-scoped media. Keep it out of transcripts and SSE. */
-    images?: readonly LlmToolImage[];
+    media?: readonly LlmToolMedia[];
 };
 
-export type LlmToolImage = {
+export type LlmToolMedia = {
     label: string;
-    mediaType: "image/jpeg" | "image/png" | "image/webp";
+    mediaType: "image/jpeg" | "image/png" | "image/webp" | "application/pdf";
     bytes: Uint8Array;
 };
 

@@ -40,3 +40,12 @@ it("keeps turn caches separate", async () => {
   await readDocumentContent("D1", store(), () => {}, index, {} as Db);
   expect(mocks.text).toHaveBeenCalledTimes(2);
 });
+it("supplies the current PDF original for cached textless pages without discarding searchable text", async () => {
+  const pdfs: DocStore = new Map([["D1", { storage_path: "source", filename: "test.pdf", file_type: "pdf" }]]);
+  mocks.text.mockResolvedValue({ revision: "r1", text: "[Page 1]\nCached contract", textlessPageCount: 1 });
+  const supplyScannedPdf = vi.fn().mockResolvedValue({ supplied: true, note: "Original PDF supplied" });
+  const output = await readDocumentContent("D1", pdfs, () => {}, index, {} as Db, { supplyScannedPdf });
+  expect(supplyScannedPdf).toHaveBeenCalledWith({ storagePath: "source" });
+  expect(output).toBe("Original PDF supplied\n\n[Page 1]\nCached contract");
+  expect(mocks.extract).not.toHaveBeenCalled();
+});

@@ -7,11 +7,12 @@ const messages = [
   { role: "user" as const, content: "question" },
 ];
 
-it("sends tool-read photos as native image input through the compatible adapter", async () => {
+it("sends tool-read originals as native photo and PDF input through the compatible adapter", async () => {
   const { createOpenAICompatible } = await import("@ai-sdk/openai-compatible");
   const requests: { messages: { role: string; content: unknown }[] }[] = [];
   const tool = { id: "photo-call", index: 0, type: "function", function: { name: "read_document", arguments: '{"doc_id":"doc-0"}' } };
   const image = Buffer.from("ffd8ffe000104a4649460001", "hex");
+  const pdf = Buffer.from("%PDF-1.7 synthetic fixture");
   const model = createOpenAICompatible({
     name: "photo-fixture", baseURL: "https://photo-fixture.example/v1", apiKey: "fixture",
     fetch: async (_url, request) => {
@@ -36,7 +37,10 @@ it("sends tool-read photos as native image input through the compatible adapter"
     runTools: async (calls) => {
       expect(calls[0]?.input).toEqual({ doc_id: "doc-0" });
       return [{ tool_use_id: "photo-call", content: "Original photo supplied.",
-        images: [{ label: "doc-0", mediaType: "image/jpeg", bytes: image }] }];
+        media: [
+          { label: "doc-0", mediaType: "image/jpeg", bytes: image },
+          { label: "doc-1", mediaType: "application/pdf", bytes: pdf },
+        ] }];
     },
   }, { provider: "openai-compatible", label: "Test model", modelId: "fixture", model });
   expect(result.fullText).toBe("I can see the photo.");
@@ -44,7 +48,10 @@ it("sends tool-read photos as native image input through the compatible adapter"
   expect(requests[1].messages.find((message) => message.role === "tool")?.content).toBe("Original photo supplied.");
   expect(requests[1].messages.at(-1)).toMatchObject({
     role: "user",
-    content: expect.arrayContaining([{ type: "image_url", image_url: { url: `data:image/jpeg;base64,${image.toString("base64")}` } }]),
+    content: expect.arrayContaining([
+      { type: "image_url", image_url: { url: `data:image/jpeg;base64,${image.toString("base64")}` } },
+      { type: "file", file: { filename: "document.pdf", file_data: `data:application/pdf;base64,${pdf.toString("base64")}` } },
+    ]),
   });
 });
 
