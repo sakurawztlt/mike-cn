@@ -164,7 +164,13 @@ function Coverage({ coverage }: { coverage: ChinaLegalCoverage }) {
 function ResultDetails({ hit }: { hit: ChinaLegalSearchHit }) {
     const t = useUiText();
     if (hit.kind === "guiding_case_publication") {
-        return <span className="block text-sm text-muted-foreground tabular-nums">{t("Supreme People's Court")}{hit.published_at && ` · ${hit.published_at}`}</span>;
+        return (
+            <span className="block text-sm text-muted-foreground tabular-nums">
+                {[t("Supreme People's Court"), hit.published_at,
+                    hit.no_longer_guiding && t("No longer guiding from {0}", hit.no_longer_guiding.effective_at)]
+                    .filter(Boolean).join(" · ")}
+            </span>
+        );
     }
     const metadata = [
         hit.effective_at && t("Effective {0}", hit.effective_at),
@@ -218,6 +224,12 @@ function LegalDocument({ hit, onBack }: { hit: ChinaLegalSearchHit; onBack: () =
                     <ArrowLeft aria-hidden="true" className="h-4 w-4" />
                     {t("Back to results")}
                 </button>
+                {hit.kind === "guiding_case_publication" && hit.no_longer_guiding && (
+                    <a href={hit.no_longer_guiding.notice_url} target="_blank" rel="noopener noreferrer"
+                        className="rounded-sm px-2 py-2 text-sm font-medium underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                        {t("Open notice on guiding status")}
+                    </a>
+                )}
                 {sourceUrl && (
                     <a href={sourceUrl} target="_blank" rel="noopener noreferrer"
                         className="inline-flex items-center gap-1.5 rounded-sm px-2 py-2 text-sm font-medium underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">

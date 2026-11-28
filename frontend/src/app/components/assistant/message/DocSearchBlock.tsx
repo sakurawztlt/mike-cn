@@ -40,7 +40,10 @@ export function DocSearchBlock({ event, isStreaming, interrupted, showConnector 
             )}
             {open && !isStreaming && !interrupted && (
                 <div className="mt-2">
-                    {event.error ?? `${count} ${count === 1 ? "match" : "matches"}`}
+                    {event.error ?? <UiText message={count === 1 ? "1 match" : "{0} matches"} values={[count]} />}
+                    {!!event.ocr_match_count && (
+                        <div><UiText message={"{0} from OCR. Check the originals."} values={[event.ocr_match_count]} /></div>
+                    )}
                 </div>
             )}
         </EventBlock>

@@ -2300,5 +2300,10 @@
   "Back to results": "返回检索结果",
   "Open official source": "打开官方原文",
   "The text is temporarily unavailable. Try again or open the official source.": "暂时无法读取正文。可重试或打开官方原文。",
-  "1 result shown": "显示 1 条结果"
+  "1 result shown": "显示 1 条结果",
+  "1 match": "1 项匹配",
+  "{0} matches": "{0} 项匹配",
+  "{0} from OCR. Check the originals.": "其中 {0} 项来自 OCR，请核对原件。",
+  "No longer guiding from {0}": "{0} 起不再参照",
+  "Open notice on guiding status": "查看不再参照通知"
 }
