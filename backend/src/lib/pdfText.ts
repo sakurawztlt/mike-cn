@@ -412,18 +412,28 @@ export function textLayerNotice(
  * scanned PDF is replaced by the notice; a partly scanned one keeps its text
  * with the notice in front.
  */
-export async function extractPdfTextForModel(buf: ArrayBuffer): Promise<string> {
+export async function extractPdfChatView(buf: ArrayBuffer): Promise<{
+  text: string;
+  notice: string | null;
+  pageCount: number;
+}> {
   const read = await readPdfPages(buf);
   if (!read.pages) {
     reportUnreadablePdf(read.cause);
-    return "";
+    return { text: "", notice: null, pageCount: 0 };
   }
   const { pages } = read;
-  const text = pages.map((page) => page.text).join("\n\n");
   const emptyPages = pages.flatMap((page, i) => (page.empty ? [i + 1] : []));
-  const notice = textLayerNotice(emptyPages, pages.length);
-  if (!notice) return text;
-  return emptyPages.length === pages.length ? notice : `${notice}\n\n${text}`;
+  return {
+    text: emptyPages.length === pages.length ? "" : pages.map((page) => page.text).join("\n\n"),
+    notice: textLayerNotice(emptyPages, pages.length),
+    pageCount: pages.length,
+  };
+}
+
+export async function extractPdfTextForModel(buf: ArrayBuffer): Promise<string> {
+  const { text, notice } = await extractPdfChatView(buf);
+  return [notice, text].filter(Boolean).join("\n\n");
 }
 
 /**

@@ -5,7 +5,7 @@
 import { validateDocxPackage } from "../docxpackagevalidation";
 import { extractDocxBodyText } from "../docxTrackedChanges";
 import { extractPresentationText } from "../officeText";
-import { extractLegacyOfficeText, extractPdfTextForModel } from "../pdfText";
+import { extractLegacyOfficeText, extractPdfChatView, extractPdfTextForModel } from "../pdfText";
 import { spreadsheetToLLMText } from "../spreadsheet";
 import { extractDocumentMarkdown } from "./documentMarkdown";
 import { extractDocumentText } from "./documentText";
@@ -25,6 +25,7 @@ export const EXTRACTION_OPS = {
     extractDocumentMarkdown(bytes, fileType),
   /** read_document views, one per file type. */
   pdfForModel: (bytes: ArrayBuffer) => extractPdfTextForModel(bytes),
+  pdfChatView: (bytes: ArrayBuffer) => extractPdfChatView(bytes),
   // The same accepted view the edit_document matcher anchors against, with
   // mammoth as the fallback when it comes back empty.
   docxText: async (bytes: ArrayBuffer) =>
