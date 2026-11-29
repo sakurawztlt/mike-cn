@@ -55,6 +55,7 @@ try {
   await copyFile(output, nextPath);
   await chmod(nextPath, 0o600);
   const db = new DatabaseSync(nextPath);
+  db.exec("PRAGMA temp_store=MEMORY");
   try {
     const info = db.prepare("SELECT value FROM library_info WHERE key = ?");
     const since = info.get("moj_latest_published")?.value ?? info.get("law_snapshot")?.value;
@@ -68,7 +69,7 @@ try {
         db.exec("RELEASE publication");
         reports[name] = report;
       } catch (error) {
-        db.exec("ROLLBACK TO publication; RELEASE publication");
+        if (db.isTransaction) db.exec("ROLLBACK TO publication; RELEASE publication");
         reports[name] = {error: error.message.slice(0,180)};
       }
     }

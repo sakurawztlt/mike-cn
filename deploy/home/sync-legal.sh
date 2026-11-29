@@ -13,7 +13,7 @@ test -s "$data/legal.sqlite"
 
 # Use the deployed application's dependencies, with write access only to the
 # public data directory. No account, model or storage secrets enter this job.
-exec docker run --rm --pull=never --read-only \
+exec docker run --rm --pull=never --read-only --tmpfs /tmp:rw,nosuid,nodev,noexec,size=128m \
   --mount "type=bind,source=$data,target=/data/mike-cn/legal" \
   --entrypoint node "mike-cn/mike-backend:$release" \
   /app/scripts/sync-china-legal.mjs /data/mike-cn/legal/legal.sqlite
