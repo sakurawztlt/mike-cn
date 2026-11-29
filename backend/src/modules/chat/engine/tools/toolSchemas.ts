@@ -394,7 +394,7 @@ export const TOOLS = [
           sections: {
             type: "array",
             description:
-              "List of document sections. Each section may contain a heading, prose content, or a table.",
+              "List of sections with a heading, prose or a table. In prose and table cells, cite a source using [source title and article or evidence number](exact source URL). Use the full address as visible text only if the user requests it.",
             items: {
               type: "object",
               properties: {

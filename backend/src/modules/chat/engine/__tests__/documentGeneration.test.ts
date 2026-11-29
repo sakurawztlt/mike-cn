@@ -88,6 +88,17 @@ it("keeps a labelled team evidence link clickable without printing its Markdown 
   expect(relationships).toContain(url);expect(documentXml).toContain("证据1原件");expect(documentXml).not.toContain("[证据1原件]");
 });
 
+it("prints a readable legal citation in a client table and keeps the complete official URL in the Word relationship", async () => {
+  const url = "https://flk.npc.gov.cn/detail?title=%E6%B0%91%E6%B3%95%E5%85%B8&id=fixture";
+  const label = "《民法典》第五百零九条（国家法律法规数据库）";
+  const { documentXml, relationships } = await generatedXml({ sections: [{
+    table: { headers: ["依据"], rows: [[`[${label}](${url})`]] },
+  }] });
+  expect(documentXml).toContain(label);
+  expect(documentXml).not.toContain("%E6%B0");
+  expect(relationships).toContain(url.replace("&", "&amp;"));
+});
+
 it("embeds usable source links in prose and table cells while retaining the surrounding wording", async () => {
   const court = "https://www.court.gov.cn/fabu/xiangqing/364641.html";
   const law = "https://flk.npc.gov.cn/detail?id=fixture&view=full";
