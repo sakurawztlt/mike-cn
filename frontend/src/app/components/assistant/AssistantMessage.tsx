@@ -42,6 +42,7 @@ import {
 } from "./message/eventUtils";
 import { preprocessCitations, internalCaseHref } from "./message/citationUtils";
 import { useSmoothedReveal } from "./message/useSmoothedReveal";
+import { isRasterDocument } from "@/app/lib/documentUploadValidation";
 import { MarkdownContent } from "./message/MarkdownContent";
 import { CitationsBlock, buildCitationAppendix } from "./message/CitationSources";
 import { EditCardsSection } from "./message/EditCardsSection";
@@ -193,6 +194,9 @@ function AssistantMessageImpl({
     // tool call that failed mid-turn still reports itself — its own block
     // keeps a red dot and its message — but the model usually recovers and
     // answers, so it must not brand the whole response an error.
+    const photoEvidence = !isStreaming && events?.some(
+        (event) => event.type === "doc_read" && !event.by_script && isRasterDocument(event.filename),
+    );
     const errorEvent = (events ?? []).find(
         (event) => event.type === "error",
     ) as Extract<AssistantEvent, { type: "error" }> | undefined;
@@ -992,6 +996,7 @@ function AssistantMessageImpl({
                                 return (
                                     <div key={`c-${g.index}`}>
                                         <MarkdownContent
+                                            photoEvidence={photoEvidence}
                                             excerptSource
                                             text={processedTexts[g.index]}
                                             inlineCitationTargets={

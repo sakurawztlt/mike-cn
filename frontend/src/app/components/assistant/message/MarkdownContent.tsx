@@ -16,6 +16,7 @@ import {
     citationVerificationAriaLabel,
     citationVerificationPillClassName,
 } from "./citationVerification";
+import { PhotoIdentifierCopy } from "./PhotoIdentifierCopy";
 import { internalCaseHref } from "./citationUtils";
 
 function isSameOrigin(url: string): boolean {
@@ -39,9 +40,11 @@ function MarkdownContentImpl({
     onCaseClick,
     divRef,
     excerptSource = false,
+    photoEvidence = false,
 }: {
     /** Lets a reader highlight this text to quote it in the composer. */
     excerptSource?: boolean;
+    photoEvidence?: boolean;
     text: string;
     inlineCitationTargets: Citation[];
     caseCitations: Map<
@@ -109,11 +112,10 @@ function MarkdownContentImpl({
                             {...withoutMarkdownNode(props)}
                         />
                     ),
-                    td: (props) => (
-                        <td
-                            className="whitespace-normal px-3 py-4 text-sm text-gray-900"
-                            {...withoutMarkdownNode(props)}
-                        />
+                    td: ({ node, children, ...props }) => (
+                        <td className="whitespace-normal px-3 py-4 text-sm text-gray-900" {...props}>
+                            {children}{photoEvidence && <PhotoIdentifierCopy node={node} />}
+                        </td>
                     ),
                     h1: (props) => (
                         <h1
@@ -151,21 +153,17 @@ function MarkdownContentImpl({
                             {...withoutMarkdownNode(props)}
                         />
                     ),
-                    p: ({ node, ...props }) => {
+                    p: ({ node, children, ...props }) => {
                         const parent =
                             node && typeof node === "object" && "parent" in node
                                 ? (node as { parent?: { type?: string } })
                                       .parent
                                 : undefined;
-                        if (parent?.type === "listItem") {
-                            return (
-                                <p
-                                    className="inline leading-7 m-0"
-                                    {...props}
-                                />
-                            );
-                        }
-                        return <p className="mb-4 leading-7" {...props} />;
+                        return (
+                            <p className={parent?.type === "listItem" ? "inline leading-7 m-0" : "mb-4 leading-7"} {...props}>
+                                {children}{photoEvidence && <PhotoIdentifierCopy node={node} />}
+                            </p>
+                        );
                     },
                     ul: (props) => (
                         <ul
@@ -179,11 +177,10 @@ function MarkdownContentImpl({
                             {...withoutMarkdownNode(props)}
                         />
                     ),
-                    li: (props) => (
-                        <li
-                            className="mb-2 leading-7"
-                            {...withoutMarkdownNode(props)}
-                        />
+                    li: ({ node, children, ...props }) => (
+                        <li className="mb-2 leading-7" {...props}>
+                            {children}{photoEvidence && <PhotoIdentifierCopy node={node} />}
+                        </li>
                     ),
                     strong: (props) => (
                         <strong
