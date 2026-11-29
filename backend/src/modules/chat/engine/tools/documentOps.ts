@@ -1517,13 +1517,16 @@ export async function readDocumentContent(
   }
 }
 
-/** A hyphen, dash or minus sign directly between two digits. */
-function isDashBetweenDigits(text: string, i: number): boolean {
-  return (
-    /[\p{Pd}\u2212]/u.test(text[i]) &&
-    /\p{N}/u.test(text[i - 1] ?? "") &&
-    /\p{N}/u.test(text[i + 1] ?? "")
-  );
+/** Retain punctuation that changes a number, rate, sign, date, or identifier. */
+function numericPunctuation(text: string, index: number): string | undefined {
+  const before = /\p{Nd}/u.test(text[index - 1] ?? "");
+  const after = /\p{Nd}/u.test(text[index + 1] ?? "");
+  if (!before && !after) return undefined;
+  const ch = text[index].normalize("NFKC");
+  if (after && /[\p{Pd}\u2212]/u.test(ch)) return "-";
+  if (before && after) return ch;
+  if ((before && /[%‰‱]/u.test(ch)) || (after && ch === "+") || /\p{Sc}/u.test(ch)) return ch;
+  return undefined;
 }
 
 /** A character is "punctuation" for tolerant matching if it is not a letter,
@@ -1583,12 +1586,9 @@ export function normalizeWithMap(
         prevSpace = true;
       }
     } else if (stripPunctuation && isPunctuation(ch)) {
-      // A dash between two digits belongs to a number range or identifier
-      // ("pp. 3-7", "No. 21-1234"); deleting it would make "pp. 3-7" equal
-      // "pp. 37". Keep one canonical hyphen there instead, so "3-7" still
-      // matches "3–7" but never "37".
-      if (isDashBetweenDigits(text, i)) {
-        norm.push("-");
+      const numeric = numericPunctuation(text, i);
+      if (numeric !== undefined) {
+        norm.push(numeric);
         origIdx.push(i);
         prevSpace = false;
       }

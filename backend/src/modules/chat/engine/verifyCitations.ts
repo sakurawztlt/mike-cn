@@ -103,6 +103,29 @@ function verifierCache() {
   };
 }
 
+// A verbatim substring can still cut a number in half ("5%" inside "1.5%").
+// Apply the same boundary to exact and normalized offsets in the original source.
+const decimalDigit = (ch: string | undefined) => !!ch && /\p{Nd}/u.test(ch);
+const numericSeparator = (ch: string | undefined) => !!ch && /[.,/:٫٬]/u.test(ch.normalize("NFKC"));
+function wholeNumericEdges(text: string, start: number, end: number) {
+  const before = text[start - 1];
+  const after = text[end];
+  if (decimalDigit(text[start]) && (decimalDigit(before) ||
+      (before && /[+\-−]/u.test(before.normalize("NFKC"))) ||
+      (numericSeparator(before) && decimalDigit(text[start - 2])))) return false;
+  return !(decimalDigit(text[end - 1]) && (decimalDigit(after) ||
+    (after && /[%‰‱]/u.test(after.normalize("NFKC"))) ||
+    (numericSeparator(after) && decimalDigit(text[end + 1]))));
+}
+
+function exactLocation(source: string, quote: string, from = 0): QuoteLocation | null {
+  for (let start = source.indexOf(quote, from); start !== -1; start = source.indexOf(quote, start + 1)) {
+    const end = start + quote.length;
+    if (wholeNumericEdges(source, start, end)) return { start, end, excerpt: quote };
+  }
+  return null;
+}
+
 /**
  * Locate `quote` inside `source`, returning the exact original substring
  * (`excerpt`) plus its char offsets into `source`. Tries progressively more
@@ -121,10 +144,8 @@ export function locateQuote(
   if (!source || !quote) return null;
 
   // Tier 1: exact.
-  const exactIdx = source.indexOf(quote);
-  if (exactIdx >= 0) {
-    return { start: exactIdx, end: exactIdx + quote.length, excerpt: quote };
-  }
+  const exact = exactLocation(source, quote);
+  if (exact) return exact;
 
   for (const opts of [...CHEAP_TIERS, ...lineEndHyphenTiers(prepared)]) {
     const location = locateNormalized(prepared, quote, opts);
@@ -146,8 +167,7 @@ function locateQuoteFrom(
   const { source } = prepared;
   if (from >= source.length) return null;
   const offset = Math.max(0, from);
-  const exactIndex = source.indexOf(quote, offset);
-  const exact = exactIndex >= 0 ? { start: exactIndex, end: exactIndex + quote.length, excerpt: quote } : null;
+  const exact = exactLocation(source, quote, offset);
   const at = (opts: NormalizeOptions) => locateNormalized(prepared, quote, opts, offset);
   // Line-end hyphen indexes are built only when no cheap tier matches.
   return earliest([exact, ...CHEAP_TIERS.map(at)]) ?? earliest(lineEndHyphenTiers(prepared).map(at));
@@ -218,17 +238,18 @@ function locateNormalized(
     const mid = (low + high) >>> 1;
     if (origIdx[mid] < from) low = mid + 1; else high = mid;
   }
-  const pos = norm.indexOf(needle, low);
-  if (pos < 0) return null;
-  const start = origIdx[pos] ?? 0;
-  const end = origIdx[pos + needle.length - 1] + 1;
-  return { start, end, excerpt: prepared.source.slice(start, end) };
+  for (let pos = norm.indexOf(needle, low); pos >= 0; pos = norm.indexOf(needle, pos + 1)) {
+    const start = origIdx[pos];
+    const end = origIdx[pos + needle.length - 1] + 1;
+    if (wholeNumericEdges(prepared.source, start, end)) return { start, end, excerpt: prepared.source.slice(start, end) };
+  }
+  return null;
 }
 
 /**
  * Verify a single model quote against the source text, returning the
  * per-quote verification record. Cross-page quotes and quotes abbreviated with
- * `...` or `…` are split and each segment verified independently; char offsets
+ * `...` or `…` must match distinct segments in source order. Char offsets
  * are only attached for contiguous single-segment quotes.
  */
 export function verifyQuoteAgainstSource(
@@ -296,21 +317,13 @@ export function verifyQuoteAgainstSource(
       // example, the fourth dot in "....") do not form quoted segments.
       .filter((segment) => /[\p{L}\p{N}]/u.test(segment));
     if (!segments.length) return { verified: false, needs_correction: false };
-    const located = segments.map((segment) => ({
-      segment,
-      location: locateQuote(source, segment, prepared),
-    }));
-    if (located.some(({ location }) => !location)) {
-      return { verified: false, needs_correction: false };
-    }
+    // An omission can skip text but cannot reorder it or use an occurrence twice.
+    const located = locateSegmentsInOrder(prepared, segments, Infinity);
+    if (!located) return { verified: false, needs_correction: false };
     return {
       verified: true,
-      needs_correction: located.some(
-        ({ segment, location }) => location!.excerpt !== segment,
-      ),
-      source_excerpt: located
-        .map(({ location }) => location!.excerpt)
-        .join(" ... "),
+      needs_correction: located.some((location, i) => location.excerpt !== segments[i]),
+      source_excerpt: located.map((location) => location.excerpt).join(" ... "),
     };
   }
 

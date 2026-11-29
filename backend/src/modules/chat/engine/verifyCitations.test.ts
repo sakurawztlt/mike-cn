@@ -184,6 +184,31 @@ describe("verifyQuoteAgainstSource", () => {
     expect(verifyQuoteAgainstSource(source, quote).verified).toBe(false);
   });
 
+  it.each([
+    ["每月利率为1.5%，另计费用。", "每月利率为15%，另计费用。"],
+    ["违约金为8.40万元。", "违约金为840万元。"],
+    ["缴款比例15%，当日结清。", "缴款比例15，当日结清。"],
+    ["费率为2‰，当日结清。", "费率为2%，当日结清。"],
+    ["应付余额为-30元。", "应付余额为30元。"],
+    ["到期日为2026/11/29。", "到期日为20261129。"],
+    ["合同利率为1.5%。", "5%"],
+    ["约定为15%。", "约定为15"],
+    ["余额为-30元。", "30元"],
+  ])("does not verify a different numeric term in %s", (source, quote) => {
+    expect(verifyQuoteAgainstSource(source, quote).verified).toBe(false);
+  });
+
+  it("continues past a partial numeric match to the genuine later rate", () => {
+    const source = "前项1.5%，后项5%。";
+    expect(verifyQuoteAgainstSource(source, "5%").start_char).toBe(source.lastIndexOf("5%"));
+  });
+
+  it("accepts equivalent full-width numeric punctuation with the original source wording", () => {
+    expect(verifyQuoteAgainstSource("利率为1．5％，到期结清。", "利率为1.5%，到期结清。")).toMatchObject({
+      verified: true, source_excerpt: expect.stringContaining("1．5％"),
+    });
+  });
+
   it("a digit range still matches across dash styles and punctuation drift", () => {
     const source = "Clause 4 applies, see pp. 3\u20137 of the report.";
     expect(verifyQuoteAgainstSource(source, "see pp. 3-7, of the report")).toMatchObject({
@@ -260,6 +285,17 @@ describe("verifyQuoteAgainstSource", () => {
       );
     },
   );
+
+  it.each(["...", "……"])("requires successive, distinct source spans around %s", (ellipsis) => {
+    const source = "甲方同意分期付款。乙方收到全部款项后交接。";
+    const first = "甲方同意分期付款";
+    const second = "乙方收到全部款项后交接";
+    for (const quote of [second + ellipsis + first, first + ellipsis + first]) {
+      expect(verifyQuoteAgainstSource(source, quote).verified).toBe(false);
+    }
+    expect(verifyQuoteAgainstSource(source, first + ellipsis + second).verified).toBe(true);
+    expect(verifyQuoteAgainstSource(source + first, second + ellipsis + first).verified).toBe(true);
+  });
 
   it("ellipsis-separated quote with a missing excerpt → unverified", () => {
     const quote =
