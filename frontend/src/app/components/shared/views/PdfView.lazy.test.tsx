@@ -1,14 +1,14 @@
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PdfView } from "./PdfView";
-const mocks = vi.hoisted(() => ({ render: vi.fn(), stream: vi.fn(), result: {type:"pdf",buffer:new ArrayBuffer(4)}, waits: new Map<number, Promise<void>>(), docGate: null as Promise<void> | null, observe: vi.fn(), observer: null as IntersectionObserverCallback | null }));
+const mocks = vi.hoisted(() => ({ render: vi.fn(), transform: vi.fn(), stream: vi.fn(), result: {type:"pdf",buffer:new ArrayBuffer(4)}, waits: new Map<number, Promise<void>>(), docGate: null as Promise<void> | null, observe: vi.fn(), observer: null as IntersectionObserverCallback | null }));
 vi.mock("@/app/hooks/useFetchSingleDoc", () => ({useFetchSingleDoc: () => ({result:mocks.result, loading:false, error:null})}));
 vi.mock("./highlightQuote", async importOriginal => ({
     ...await importOriginal<typeof import("./highlightQuote")>(),
     getPdfJs: async () => ({
         getDocument: () => ({promise:(mocks.docGate ?? Promise.resolve()).then(() => ({numPages:100, getPage: async (number:number) => ({
             getViewport: () => ({width:100,height:100}),
-            render: () => {mocks.render(number); return {promise:mocks.waits.get(number) ?? Promise.resolve(),cancel(){}};},
+            render: (args: { transform?: number[] }) => {if (args.transform) mocks.transform(args.transform); mocks.render(number); return {promise:mocks.waits.get(number) ?? Promise.resolve(),cancel(){}};},
             streamTextContent: () => {mocks.stream(number); return new ReadableStream({start(controller){controller.enqueue({items:[{str:`Page ${number} content`, transform:[1,0,0,10,0,0],width:80,height:10}]});controller.close();}});},
         })})),destroy:async()=>{}}),
         TextLayer: class {
@@ -38,6 +38,15 @@ describe("PDF page rendering", () => {
         await act(async () => {mocks.observer!([{target,isIntersecting:true} as IntersectionObserverEntry],{} as IntersectionObserver);});
         expect(mocks.render).toHaveBeenCalledTimes(2);
         expect(mocks.render).toHaveBeenLastCalledWith(50);
+    });
+    it("sharpens a high-density page without changing its layout size or painting distant pages", async () => {
+        vi.stubGlobal("devicePixelRatio", 3);
+        const view = render(<PdfView doc={{document_id:"doc"}} />);
+        await waitFor(() => expect(mocks.transform).toHaveBeenCalledWith([2, 0, 0, 2, 0, 0]));
+        const canvas = view.container.querySelector("canvas")!;
+        expect(canvas.width).toBe(200);
+        expect(canvas.style.width).toBe("100px");
+        expect(view.container.querySelectorAll("canvas[width='0']")).toHaveLength(99);
     });
     it("opens a filed page without rendering earlier pages and allows a reviewer to jump to a different page", async () => {
         const view = render(<PdfView doc={{document_id:"doc"}} initialPage={50} />);

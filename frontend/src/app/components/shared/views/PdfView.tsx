@@ -41,6 +41,9 @@ const SIDE_PADDING = 20;
 const ZOOM_MIN = 0.5;
 const ZOOM_MAX = 3.0;
 const ZOOM_STEP = 0.25;
+// Limit extra HiDPI pixels per painted page. A page already above the budget
+// keeps its original zoom resolution; unseen pages still allocate no bitmap.
+const HIDPI_PIXEL_BUDGET = 1_500_000;
 
 type RenderedPage = {
     page: import("pdfjs-dist").PDFPageProxy;
@@ -508,8 +511,15 @@ export function PdfView({
                         if (!pending) {
                             pending = renderQueue.then(async () => {
                                 if (isStale()) return;
-                                canvas.width = viewport.width;
-                                canvas.height = viewport.height;
+                                const outputScale = Math.max(1, Math.min(
+                                    window.devicePixelRatio || 1,
+                                    2,
+                                    Math.sqrt(HIDPI_PIXEL_BUDGET / (viewport.width * viewport.height)),
+                                ));
+                                canvas.style.width = `${viewport.width}px`;
+                                canvas.style.height = `${viewport.height}px`;
+                                canvas.width = Math.max(1, Math.floor(viewport.width * outputScale));
+                                canvas.height = Math.max(1, Math.floor(viewport.height * outputScale));
                                 const ctx = canvas.getContext("2d");
                                 if (!ctx) return;
 
@@ -517,6 +527,7 @@ export function PdfView({
                                     canvas,
                                     canvasContext: ctx,
                                     viewport,
+                                    transform: outputScale === 1 ? undefined : [outputScale, 0, 0, outputScale, 0, 0],
                                 });
                                 renderTaskRef.current = task;
                                 try {
