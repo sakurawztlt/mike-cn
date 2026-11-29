@@ -266,6 +266,27 @@ async function renderWorkspace(canSend = true, strict = false) {
     });
 }
 
+describe("compact project workspace", () => {
+    it("opens in chat, reads a case file, and returns to the same mounted chat", async () => {
+        const width = vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(390);
+        try {
+            await renderWorkspace();
+            const nav = screen.getByRole("navigation", { name: "Project workspace views" });
+            const send = screen.getByRole("button", { name: "Send question" });
+            expect(screen.queryByRole("region", { name: "Document viewer" })).toBeNull();
+            fireEvent.click(within(nav).getByRole("button", { name: "Project files" }));
+            expect(send).not.toBeVisible();
+            fireEvent.click(screen.getByRole("button", { name: "Open draft" }));
+            expect(screen.getByRole("tabpanel", { name: "Draft.docx" })).toBeVisible();
+            fireEvent.click(within(nav).getByRole("button", { name: /^Chat$/ }));
+            expect(screen.getByRole("button", { name: "Send question" })).toBe(send);
+            expect(send).toBeVisible();
+        } finally {
+            width.mockRestore();
+        }
+    });
+});
+
 describe("project side chat menu", () => {
     it("closes the side chat from the main chat and offers opening it again", async () => {
         await renderWorkspace();

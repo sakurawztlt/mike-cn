@@ -149,6 +149,8 @@ interface Props {
      */
     isSideChat?: boolean;
     width: number;
+    compact?: boolean;
+    hidden?: boolean;
     /** Corner rounding, which depends on where the panel sits in the row. */
     roundedClassName: string;
     /** The project's chats, most recently active first. */
@@ -212,6 +214,8 @@ export function ProjectChatPanel({
     claimCreated,
     isSideChat = false,
     width,
+    compact,
+    hidden,
     roundedClassName,
     chats,
     chatsLoading,
@@ -659,9 +663,12 @@ export function ProjectChatPanel({
             <div
                 ref={panelRef}
                 data-chat-pane={isSideChat ? "side" : "primary"}
-                style={{ width }}
+                hidden={hidden}
+                style={{ width: compact ? "100%" : width }}
                 className={cn(
-                    "relative flex shrink-0 flex-col overflow-hidden",
+                    "relative min-h-0 flex-col overflow-hidden",
+                    hidden ? "hidden" : "flex",
+                    compact ? "flex-1" : "shrink-0",
                     roundedClassName,
                     LIQUID_GLASS_FLAT_CLASS,
                 )}

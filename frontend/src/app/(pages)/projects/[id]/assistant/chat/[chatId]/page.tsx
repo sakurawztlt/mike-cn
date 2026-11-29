@@ -14,6 +14,7 @@ import {
     useState,
 } from "react";
 import { useRouter } from "next/navigation";
+import { TabPillButtonUI } from "@mike/ui";
 import {
     ArrowUpRight,
     ChevronLeft,
@@ -51,6 +52,7 @@ import {
     EXPLORER_DEFAULT,
     fitPanelWidths,
     fitsWithExplorer,
+    fitsWorkspacePanels,
     resizeChatSplit,
     resizePanel,
     type WorkspacePanelWidths,
@@ -232,6 +234,8 @@ export default function ProjectAssistantChatPage({ params }: Props) {
         chat: CHAT_DEFAULT,
         sideChat: CHAT_DEFAULT,
     });
+    const [compact, setCompact] = useState(false);
+    const [compactPane, setCompactPane] = useState<"primary" | "files" | "document" | "side">("primary");
     const explorerWidth = panelWidths.explorer;
     const sideChatOpen = sideChatId !== null;
     // "Add to chat" from the explorer or a document tab goes to the chat the
@@ -242,12 +246,11 @@ export default function ProjectAssistantChatPage({ params }: Props) {
     // press and its click would replace the control being clicked (a citation
     // pill) and lose the click.
     const activeChatPaneRef = useRef<"primary" | "side">("primary");
-    const addDocToChat = (document: Document) =>
-        (
-            (activeChatPaneRef.current === "side"
-                ? sideChatPanelRef.current
-                : null) ?? primaryChatPanelRef.current
-        )?.addDoc(document);
+    const addDocToChat = (document: Document) => {
+        const side = activeChatPaneRef.current === "side" && sideChatPanelRef.current;
+        (side || primaryChatPanelRef.current)?.addDoc(document);
+        setCompactPane(side ? "side" : "primary");
+    };
     const activatePrimaryChat = useCallback(() => {
         activeChatPaneRef.current = "primary";
     }, []);
@@ -288,6 +291,8 @@ export default function ProjectAssistantChatPage({ params }: Props) {
     >({});
     const openRequest = useRef(0);
     const activeTab = tabs.find((t) => t.documentId === activeTabId) ?? null;
+    const visiblePane = (compactPane === "side" && !sideChatOpen) || (compactPane === "document" && !activeTab)
+        ? "primary" : compactPane;
     const activeCitation =
         activeTab?.annotation?.kind === "citation"
             ? activeTab.annotation.citation
@@ -426,6 +431,7 @@ export default function ProjectAssistantChatPage({ params }: Props) {
         sourceDocument?: PanelDocument,
     ) {
         openRequest.current += 1;
+        setCompactPane("document");
         setTabs((prev) => {
             const existing = prev.find((t) => t.documentId === docId);
             if (existing) {
@@ -474,6 +480,7 @@ export default function ProjectAssistantChatPage({ params }: Props) {
             const idx = tabs.findIndex((tab) => tab.documentId === docId);
             const fallback =
                 idx < 0 ? null : (tabs[idx + 1] ?? tabs[idx - 1] ?? null);
+            if (!fallback) setCompactPane("primary");
             setActiveTabId(fallback?.documentId ?? null);
             setSelectedDocId(fallback?.documentId ?? null);
         }
@@ -507,7 +514,8 @@ export default function ProjectAssistantChatPage({ params }: Props) {
         showQuotes = true,
     ) => {
         if (showQuotes && activeCitation === citation && activeTab) {
-            handleCloseAnnotation(activeTab.documentId);
+            if (compact && visiblePane !== "document") setCompactPane("document");
+            else handleCloseAnnotation(activeTab.documentId);
             return;
         }
         const request = ++openRequest.current;
@@ -1242,6 +1250,9 @@ export default function ProjectAssistantChatPage({ params }: Props) {
 
         const fitPanels = () => {
             if (workspace.clientWidth <= 0) return;
+            const singlePane = !fitsWorkspacePanels(workspace.clientWidth, panelLayout);
+            setCompact(singlePane);
+            if (singlePane) return;
             setPanelWidths((current) =>
                 fitPanelWidths(current, workspace.clientWidth, panelLayout),
             );
@@ -1274,6 +1285,7 @@ export default function ProjectAssistantChatPage({ params }: Props) {
     const sideChatExcerptCount = useRef(0);
     function askInSideChat(excerpt: MessageExcerpt) {
         if (sideChatId === null) handleOpenSideChat();
+        setCompactPane("side");
         sideChatExcerptCount.current += 1;
         setSideChatExcerpt({ id: sideChatExcerptCount.current, excerpt });
     }
@@ -1285,11 +1297,13 @@ export default function ProjectAssistantChatPage({ params }: Props) {
         if (workspaceWidth && !fitsWithExplorer(workspaceWidth, true)) {
             setExplorerCollapsed(true);
         }
+        setCompactPane("side");
         openSideChat("");
     }
 
     function handleCloseSideChat() {
         activatePrimaryChat();
+        setCompactPane("primary");
         closeSideChat();
     }
 
@@ -1341,7 +1355,7 @@ export default function ProjectAssistantChatPage({ params }: Props) {
     return (
         <div
             ref={workspaceRef}
-            className="my-2 ml-2 mr-3 flex h-[calc(100dvh-1rem)] min-h-0 md:my-3 md:h-[calc(100dvh-1.5rem)]"
+            className={cn("my-2 ml-2 mr-3 flex h-[calc(100dvh-1rem)] min-h-0 min-w-0 md:my-3 md:h-[calc(100dvh-1.5rem)]", compact && "flex-col")}
             onDragOver={(event) => {
                 if (isExternalFileDrag(event.dataTransfer)) {
                     event.preventDefault();
@@ -1353,13 +1367,24 @@ export default function ProjectAssistantChatPage({ params }: Props) {
                 }
             }}
         >
+            {compact && (
+                <nav aria-label={tUi("Project workspace views")} className="flex min-h-11 shrink-0 items-center gap-1 pl-12 md:pl-1">
+                    <TabPillButtonUI active={visiblePane === "primary"} onClick={() => { activatePrimaryChat(); setCompactPane("primary"); }}>{tUi("Chat")}</TabPillButtonUI>
+                    <TabPillButtonUI active={visiblePane === "files"} onClick={() => setCompactPane("files")}>{tUi("Project files")}</TabPillButtonUI>
+                    {activeTab && <TabPillButtonUI active={visiblePane === "document"} onClick={() => setCompactPane("document")}>{tUi("Document preview")}</TabPillButtonUI>}
+                    {sideChatOpen && <TabPillButtonUI active={visiblePane === "side"} onClick={() => { activateSideChat(); setCompactPane("side"); }}>{tUi("Side chat")}</TabPillButtonUI>}
+                </nav>
+            )}
             {/* LEFT: Project Explorer */}
-            {!explorerCollapsed && (
+            {(!explorerCollapsed || compact) && (
                 <>
                     <div
-                        style={{ width: explorerWidth }}
+                        hidden={compact && visiblePane !== "files"}
+                        style={{ width: compact ? "100%" : explorerWidth }}
                         className={cn(
-                            "flex shrink-0 flex-col overflow-hidden rounded-l-2xl rounded-r-lg",
+                            "min-h-0 flex-col overflow-hidden rounded-l-2xl rounded-r-lg",
+                            compact && visiblePane !== "files" ? "hidden" : "flex",
+                            compact ? "flex-1" : "shrink-0",
                             LIQUID_GLASS_FLAT_CLASS,
                         )}
                         onDragOver={(e) => {
@@ -1459,13 +1484,13 @@ export default function ProjectAssistantChatPage({ params }: Props) {
                                         },
                                     ]}
                                 />
-                                <button
+                                {!compact && <button
                                     onClick={() => setExplorerCollapsed(true)}
                                     title={tUi("Collapse explorer")}
                                     className="rounded p-1 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900"
                                 >
                                     <ChevronLeft className="h-3.5 w-3.5" />
-                                </button>
+                                </button>}
                             </div>
                         </div>
 
@@ -1537,12 +1562,12 @@ export default function ProjectAssistantChatPage({ params }: Props) {
                             />
                         </div>
                     </div>
-                    <Divider onDrag={onExplorerDividerDrag} />
+                    {!compact && <Divider onDrag={onExplorerDividerDrag} />}
                 </>
             )}
 
             {/* Collapsed explorer toggle */}
-            {explorerCollapsed && (
+            {explorerCollapsed && !compact && (
                 <div
                     className={cn(
                         "flex shrink-0 flex-col overflow-hidden rounded-l-2xl rounded-r-lg",
@@ -1560,7 +1585,7 @@ export default function ProjectAssistantChatPage({ params }: Props) {
                     </div>
                 </div>
             )}
-            {explorerCollapsed && (
+            {explorerCollapsed && !compact && (
                 <div className="w-1.5 shrink-0" aria-hidden="true" />
             )}
 
@@ -1568,9 +1593,11 @@ export default function ProjectAssistantChatPage({ params }: Props) {
             <div
                 role="region"
                 aria-label={tUi("Document viewer")}
-                style={{ minWidth: DOCUMENT_MIN }}
+                hidden={compact && visiblePane !== "document"}
+                style={{ minWidth: compact ? 0 : DOCUMENT_MIN }}
                 className={cn(
-                    "relative flex flex-1 flex-col overflow-hidden rounded-lg",
+                    "relative min-h-0 flex-1 flex-col overflow-hidden rounded-lg",
+                    compact && visiblePane !== "document" ? "hidden" : "flex",
                     LIQUID_GLASS_FLAT_CLASS,
                 )}
                 onDragOverCapture={(event) => {
@@ -1684,7 +1711,7 @@ export default function ProjectAssistantChatPage({ params }: Props) {
                 onCancel={() => { if (!deletingDocument) setDeleteTarget(null); }}
                 onConfirm={() => { if (deleteTarget) void handleDeleteDoc(deleteTarget.id); }}
             />
-            <Divider onDrag={onChatDividerDrag} />
+            {!compact && <Divider onDrag={onChatDividerDrag} />}
 
             {/* RIGHT: Assistant panel, and a second chat beside it */}
             <ProjectChatPanel
@@ -1694,6 +1721,8 @@ export default function ProjectAssistantChatPage({ params }: Props) {
                 openChat={openChat}
                 adoptChat={adoptChat}
                 hiddenChatId={sideChatId}
+                compact={compact}
+                hidden={compact && visiblePane !== "primary"}
                 width={panelWidths.chat}
                 roundedClassName={
                     sideChatOpen ? "rounded-lg" : "rounded-l-lg rounded-r-2xl"
@@ -1705,7 +1734,7 @@ export default function ProjectAssistantChatPage({ params }: Props) {
             />
             {sideChatId !== null && (
                 <>
-                    <Divider onDrag={onChatSplitDividerDrag} />
+                    {!compact && <Divider onDrag={onChatSplitDividerDrag} />}
                     <ProjectChatPanel
                         {...chatPanelProps}
                         ref={sideChatPanelRef}
@@ -1716,6 +1745,8 @@ export default function ProjectAssistantChatPage({ params }: Props) {
                         openChat={openSideChat}
                         adoptChat={adoptSideChat}
                         hiddenChatId={activeChatId || null}
+                        compact={compact}
+                        hidden={compact && visiblePane !== "side"}
                         width={panelWidths.sideChat}
                         roundedClassName="rounded-l-lg rounded-r-2xl"
                         onActivate={activateSideChat}

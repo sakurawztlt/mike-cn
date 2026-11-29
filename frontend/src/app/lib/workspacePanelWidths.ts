@@ -122,15 +122,18 @@ export function resizeChatSplit(
     return { ...widths, chat, sideChat: total - chat };
 }
 
-/** Whether every panel fits at its minimum with the explorer expanded. */
-export function fitsWithExplorer(
+/** Whether all visible panels can still be read side by side. */
+export function fitsWorkspacePanels(
     workspaceWidth: number,
-    sideChatOpen: boolean,
+    layout: WorkspacePanelLayout,
 ): boolean {
-    const layout = { explorerCollapsed: false, sideChatOpen };
     const minimumTotal = shownPanels(layout).reduce(
         (sum, key) => sum + PANEL_MIN[key],
         0,
     );
     return availablePanelWidth(workspaceWidth, layout) >= minimumTotal;
+}
+
+export function fitsWithExplorer(workspaceWidth: number, sideChatOpen: boolean): boolean {
+    return fitsWorkspacePanels(workspaceWidth, { explorerCollapsed: false, sideChatOpen });
 }
