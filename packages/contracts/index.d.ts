@@ -80,6 +80,10 @@ export type SourceDocument = {
 
 export type ChinaLegalCoverage = {
   law_snapshot: string | null;
+  npc_checked_at?: string | null;
+  npc_pending?: number;
+  case_bodies_indexed?: number;
+  case_bodies_total?: number;
   moj_checked_at: string | null;
   case_checked_at: string | null;
 };
@@ -100,6 +104,8 @@ export type ChinaLegalSearchHit = {
     }
   | {
       kind: "guiding_case_publication";
+      match_section?: string;
+      text_excerpt?: string;
       published_at: string | null;
       no_longer_guiding?: { effective_at: string; notice_url: string };
     }

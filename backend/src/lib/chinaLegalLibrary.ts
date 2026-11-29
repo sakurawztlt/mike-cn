@@ -1,4 +1,5 @@
 import type { ChinaLegalSearchResult } from "@mike/contracts";
+import { searchCasePassages } from "./chinaCaseIndex";
 import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -36,6 +37,7 @@ const STATUS_LABELS: Record<string, string> = {
   repealed: "已废止版本",
   pending_effective: "快照标为尚未施行",
   unknown: "效力待核验",
+  corrected: "官方文本已校订，保留旧稿供复核",
 };
 
 let opened: { path: string; version: string; db: DatabaseSync } | undefined;
@@ -61,7 +63,9 @@ function libraryValue(db: DatabaseSync, key: string): string | null {
 
 export function chinaLegalCoverage(db: DatabaseSync) {
   return { law_snapshot: libraryValue(db, "law_snapshot"), moj_checked_at: libraryValue(db, "moj_checked_at"),
-    case_checked_at: libraryValue(db, "case_checked_at") };
+    case_checked_at: libraryValue(db, "case_checked_at"), npc_checked_at: libraryValue(db, "npc_checked_at"),
+    npc_pending: Number(libraryValue(db, "npc_pending") ?? 0),
+    case_bodies_indexed: Number(libraryValue(db, "case_bodies_indexed") ?? 0), case_bodies_total: Number(libraryValue(db, "case_bodies_total") ?? 0) };
 }
 
 function versionEnd(law: LawVersion) {
@@ -73,11 +77,11 @@ function timeStatus(law: LawVersion, asOf: string, snapshot: string | null) {
   if (law.effective_at && law.effective_at > asOf) return "当日尚未施行";
   const end = versionEnd(law);
   if (end && end <= asOf) return "当日已废止或已有后续版本施行";
-  if (!law.effective_at || law.status === "unknown" || law.status === "pending_effective" ||
+  if (!law.effective_at || law.status === "corrected" || law.status === "unknown" || law.status === "pending_effective" ||
       (law.status === "repealed" && !law.repealed_at) || (law.status === "amended" && !end)) {
     return "当日效力待核验";
   }
-  const editionChecked = law.id.startsWith("moj:") ? law.source_checked_at?.slice(0, 10) : snapshot;
+  const editionChecked = (law.id.startsWith("moj:") || law.id.startsWith("npc:")) ? law.source_checked_at?.slice(0, 10) : snapshot;
   if (!editionChecked || asOf > editionChecked) return "目标日期超出已核验范围，须核对该日效力";
   return "当日版本候选，仍须核对过渡规定";
 }
@@ -251,7 +255,13 @@ export function searchChinaLegalLibrary(db: DatabaseSync, args: {
     .all(...caseTerms) as unknown as CasePublication[];
   const bodyHits = args.kind !== "case" && !matchedName && !args.law && terms.length
     ? searchLawBody(db, terms) : [];
-  return { coverage, hits: [...lawHits, ...bodyHits, ...cases.map(chinaCaseCitation)] };
+  const matchedCases = new Map(cases.map(item => [item.id, chinaCaseCitation(item)]));
+  if (args.kind !== "law" && !caseNumber && terms.length) {
+    for (const { item, section, excerpt } of searchCasePassages(db, args.query)) {
+      matchedCases.set(item.id, { ...chinaCaseCitation(item), ...(excerpt && { match_section: section, text_excerpt: excerpt }) });
+    }
+  }
+  return { coverage, hits: [...lawHits, ...bodyHits, ...Array.from(matchedCases.values()).slice(0,12)] };
 }
 
 export function loadChinaLaw(db: DatabaseSync, id: string) {

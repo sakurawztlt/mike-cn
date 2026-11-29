@@ -136,16 +136,16 @@ function numeral(value) {
 
 const articleStart = /^(第([零〇一二三四五六七八九十百千两\d]+)条(?:之([零〇一二三四五六七八九十百千两\d]+))?)/u;
 
-export function regulationArticles(document, entry) {
-  const container = document.querySelector(".law-chapter");
-  const publishedTitle = document.querySelector(".text-title")?.textContent.trim();
-  if (!container || publishedTitle !== entry.title) throw new Error("Official regulation title or body did not match");
+export function numberedLawParagraphs(paragraphs) {
   const articles = [];
   let current = { number: "preamble", label: "", paragraphs: [] };
-  for (const item of container.querySelectorAll("p")) {
-    const text = item.textContent.replace(/\u00a0/g, " ").trim();
+  for (const text of paragraphs) {
     if (!text) continue;
     const match = articleStart.exec(text);
+    if (!match && current.label && /^第[零〇一二三四五六七八九十百千两\d]+[编章节][\s　]/u.test(text)) {
+      articles.push(current);
+      current = { number: `heading-${articles.length}`, label: "", paragraphs: [] };
+    }
     if (match) {
       if (current.paragraphs.length) articles.push(current);
       current = {
@@ -157,10 +157,18 @@ export function regulationArticles(document, entry) {
     current.paragraphs.push(text);
   }
   if (current.paragraphs.length) articles.push(current);
+  return articles.map(({ paragraphs, ...item }) => ({ ...item, text: paragraphs.join("\n") }));
+}
+
+export function regulationArticles(document, entry) {
+  const container = document.querySelector(".law-chapter");
+  const publishedTitle = document.querySelector(".text-title")?.textContent.trim();
+  if (!container || publishedTitle !== entry.title) throw new Error("Official regulation title or body did not match");
+  const articles = numberedLawParagraphs(Array.from(container.querySelectorAll("p"), p => p.textContent.replace(/\u00a0/g, " ").trim()));
   if (!articles.some((article) => article.number === "1") || articles.length < 3) {
     throw new Error("The complete article text could not be verified on the official regulation page");
   }
-  return articles.map(({ paragraphs, ...item }) => ({ ...item, text: paragraphs.join("\n") }));
+  return articles;
 }
 
 export async function fetchRegulation(entry) {

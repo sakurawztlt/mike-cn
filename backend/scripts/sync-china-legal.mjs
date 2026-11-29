@@ -5,6 +5,9 @@ import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fetchCaseCatalogue, fetchRecentRegulations, fetchRegulation, numberedCaseCoverage } from "./china-legal-publications.mjs";
 
+import { fetchNpcCatalogue, syncNpcLaws } from "./china-npc-publications.mjs";
+import { syncCaseBodies } from "./china-guiding-case-index.mjs";
+
 const output = resolve(process.argv[2] || process.env.MIKE_CN_LEGAL_DB || join(homedir(), ".local/share/mike-cn/legal.sqlite"));
 const original = await stat(output);
 const stage = await mkdtemp(join(dirname(output), ".mike-cn-sync-"));
@@ -56,27 +59,51 @@ try {
     const info = db.prepare("SELECT value FROM library_info WHERE key = ?");
     const since = info.get("moj_latest_published")?.value ?? info.get("law_snapshot")?.value;
     if (!since || !/^\d{4}-\d{2}-\d{2}$/.test(since)) throw new Error("The existing library has no valid law snapshot date");
-    const [recent, cases] = await Promise.all([fetchRecentRegulations(since), fetchCaseCatalogue()]);
-    const updates = [];
-    for (const entry of recent) updates.push({ entry, articles: await fetchRegulation(entry) });
-
-    db.exec("BEGIN");
-    const added = saveRegulations(db, updates);
-    if (added) db.exec("INSERT INTO article_search(article_search) VALUES ('rebuild')");
-    const saveCase = db.prepare("INSERT INTO cases VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET " +
-      "title=excluded.title, date=excluded.date, url=excluded.url WHERE title<>excluded.title OR date IS NOT excluded.date OR url<>excluded.url");
-    let caseChanges = 0;
-    for (const item of cases) caseChanges += Number(saveCase.run(item.id, item.title, item.date, item.url).changes);
-    const setInfo = db.prepare("INSERT INTO library_info VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value");
-    setInfo.run("moj_latest_published", recent[0]?.published ?? since);
-    setInfo.run("moj_checked_at", checkedAt);
-    setInfo.run("case_checked_at", checkedAt);
-    const coverage = numberedCaseCoverage(db.prepare("SELECT title FROM cases").all());
-    setInfo.run("case_numbered_coverage", JSON.stringify(coverage));
-    db.exec("COMMIT");
+    const saveInfo = db.prepare("INSERT INTO library_info VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value");
+    const reports = {};
+    async function syncSource(name, update) {
+      db.exec("SAVEPOINT publication");
+      try {
+        const report = await update();
+        db.exec("RELEASE publication");
+        reports[name] = report;
+      } catch (error) {
+        db.exec("ROLLBACK TO publication; RELEASE publication");
+        reports[name] = {error: error.message.slice(0,180)};
+      }
+    }
+    await syncSource("nationalLaws", async () => {
+      const summary = await syncNpcLaws(db, await fetchNpcCatalogue(), info.get("law_snapshot").value, checkedAt);
+      saveInfo.run("npc_checked_at", checkedAt);
+      saveInfo.run("npc_pending", String(summary.failures.length));
+      return summary;
+    });
+    await syncSource("administrativeRegulations", async () => {
+      const recent = await fetchRecentRegulations(since);
+      const updates = [];
+      for (const entry of recent) updates.push({entry, articles: await fetchRegulation(entry)});
+      const added = saveRegulations(db, updates);
+      saveInfo.run("moj_latest_published", recent[0]?.published ?? since);
+      saveInfo.run("moj_checked_at", checkedAt);
+      return {added, checked:recent.length};
+    });
+    await syncSource("guidingCases", async () => {
+      const cases = await fetchCaseCatalogue();
+      const saveCase = db.prepare("INSERT INTO cases VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,date=excluded.date,url=excluded.url");
+      for (const item of cases) saveCase.run(item.id,item.title,item.date,item.url);
+      const coverage = numberedCaseCoverage(cases);
+      const bodies = await syncCaseBodies(db, cases, checkedAt);
+      saveInfo.run("case_checked_at", checkedAt);
+      saveInfo.run("case_numbered_coverage", JSON.stringify(coverage));
+      saveInfo.run("case_bodies_indexed", String(bodies.indexed));
+      saveInfo.run("case_bodies_total", String(bodies.total));
+      return {...coverage,...bodies};
+    });
+    if (Object.values(reports).every(report=>report.error)) throw Error('No source completed: '+JSON.stringify(reports));
+    if (reports.nationalLaws.added || reports.administrativeRegulations.added) db.exec("INSERT INTO article_search(article_search) VALUES('rebuild')");
     if (db.prepare("PRAGMA quick_check").get().quick_check !== "ok") throw new Error("The updated SQLite snapshot failed its integrity check");
-    console.log(JSON.stringify({ administrativeRegulationsAdded: added, regulationPublicationsChecked: recent.length,
-      caseChanges, casePublicationsChecked: cases.length, ...coverage, checkedAt }));
+    console.log(JSON.stringify({checkedAt,...reports}));
+    if(Object.values(reports).some(report=>report.error||report.failures?.length))process.exitCode=1;
   } finally {
     db.close();
   }

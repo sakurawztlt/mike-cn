@@ -1,3 +1,4 @@
+import { cachedCaseText } from "../../lib/chinaCaseIndex";
 import {
   CHINA_LEGAL_ID_PREFIX,
   chinaCaseCitation,
@@ -106,21 +107,22 @@ export async function readChinaLegalDocument(
   const reference = chinaCaseCitation(item);
   try {
     const reprint = item.id === "reprint-45";
-    const page = reprint
+    const cached = cachedCaseText(db, item.id, item.url);
+    const page = cached ? {url:item.url, text:cached} : reprint
       ? await readWebPage(item.url, { signal: options.signal })
       : await readPublicHtmlArticle(item.url, ".txt_txt", options.signal);
     const finalUrl = new URL(page.url);
     const official = finalUrl.origin === "https://www.court.gov.cn" &&
       finalUrl.pathname.endsWith(`/xiangqing/${item.id}.html`);
     let body = page.text;
-    if (reprint && finalUrl.href === "https://xcxfy.hbfy.gov.cn/upload/file/20180307/6365600900432411979655274.pdf") {
+    if (!cached && reprint && finalUrl.href === "https://xcxfy.hbfy.gov.cn/upload/file/20180307/6365600900432411979655274.pdf") {
       // The table of contents puts the case title on the same line. Match the
       // standalone case heading and stop at the following case.
       const heading = /^[ \t]*指导案例[ \t]*45[ \t]*号[ \t]*$/mu.exec(body);
       const next = heading && /^[ \t]*指导案例[ \t]*46[ \t]*号[ \t]*$/mu.exec(body.slice(heading.index + heading[0].length));
       body = heading && next ? body.slice(heading.index, heading.index + heading[0].length + next.index).trim() : "";
       if (!/裁判\s*要点/u.test(body)) body = "";
-    } else if (!official) {
+    } else if (!cached && !official) {
       body = "";
     }
     if (!body.trim()) return { ok: false, error: "官方发布页无法按原编号核验，请打开原链接。", reference };

@@ -155,6 +155,9 @@ function Coverage({ coverage }: { coverage: ChinaLegalCoverage }) {
     return (
         <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-muted-foreground tabular-nums">
             {coverage.law_snapshot && <span>{t("Statute snapshot {0}", coverage.law_snapshot)}</span>}
+            {coverage.npc_checked_at && <span>{t("NPC catalogue checked {0}", coverage.npc_checked_at.slice(0,10))}</span>}
+            {!!coverage.npc_pending && <span>{t("NPC texts awaiting verification: {0}", coverage.npc_pending)}</span>}
+            {!!coverage.case_bodies_total && <span>{t("Indexed guiding case texts: {0}/{1}", coverage.case_bodies_indexed, coverage.case_bodies_total)}</span>}
             {coverage.moj_checked_at && <span>{t("Administrative regulations checked {0}", coverage.moj_checked_at.slice(0, 10))}</span>}
             {coverage.case_checked_at && <span>{t("Guiding cases checked {0}", coverage.case_checked_at.slice(0, 10))}</span>}
         </div>
@@ -169,6 +172,7 @@ function ResultDetails({ hit }: { hit: ChinaLegalSearchHit }) {
                 {[t("Supreme People's Court"), hit.published_at,
                     hit.no_longer_guiding && t("No longer guiding from {0}", hit.no_longer_guiding.effective_at)]
                     .filter(Boolean).join(" · ")}
+                {hit.text_excerpt && <span className="mt-1 line-clamp-3 text-foreground">{hit.match_section} · {hit.text_excerpt}</span>}
             </span>
         );
     }
@@ -198,7 +202,7 @@ function LegalDocument({ hit, onBack }: { hit: ChinaLegalSearchHit; onBack: () =
         metadata: [],
         quotes: [],
     }), [hit]);
-    const activeQuote = useMemo(() => hit.kind === "legislation" && hit.text_excerpt
+    const activeQuote = useMemo(() => hit.text_excerpt
         ? { quote: hit.text_excerpt, target: {} }
         : null, [hit]);
 
