@@ -162,6 +162,30 @@ async function readDirectly(
     );
 }
 
+/** Read the publisher's article body verbatim as plain text. A missing article
+ * template must not turn navigation, verification or error pages into evidence. */
+export async function readPublicHtmlArticle(
+    url: string,
+    selector: string,
+    signal?: AbortSignal,
+): Promise<WebPage> {
+    const { finalUrl, contentType, charset, body } = await fetchPage(url, signal);
+    if (contentType !== "text/html" && contentType !== "application/xhtml+xml") {
+        throw new WebPageUnreadableError("The publisher did not return an HTML article.");
+    }
+    const { convert } = await import("html-to-text");
+    const text = convert(decodeText(body, charset ?? metaCharset(body)), {
+        baseElements: { selectors: [selector], returnDomByDefault: false },
+        wordwrap: false,
+        selectors: [
+            { selector: "a", options: { ignoreHref: true } },
+            { selector: "img", format: "skip" },
+        ],
+    }).trim();
+    if (!text) throw new WebPageUnreadableError("The publisher's article body could not be found.");
+    return { url: finalUrl, title: null, text };
+}
+
 type ReadOptions = {
     signal?: AbortSignal;
     account?: WebSearchAccount | null;

@@ -12,7 +12,7 @@ vi.mock("../../../../lib/chinaLegalLibrary", async (original) => ({
 }));
 vi.mock("../../../../lib/webSearch/pageReader", async (original) => ({
   ...(await original<typeof import("../../../../lib/webSearch/pageReader")>()),
-  readWebPage: fixture.readPage,
+  readPublicHtmlArticle: fixture.readPage,
 }));
 
 import { readChinaLegalSource, searchChinaLegalSources } from "./chinaLegalSources";
@@ -111,7 +111,7 @@ describe("China legal sources", () => {
       type: "case", actions: [{ type: "link", url: caseUrl }],
     } });
     expect(result.toolResults[0]).toMatchObject({ content: expect.stringContaining(caseUrl) });
-    expect(fixture.readPage).toHaveBeenCalledWith(caseUrl, expect.anything());
+    expect(fixture.readPage).toHaveBeenCalledWith(caseUrl, ".txt_txt", undefined);
   });
 
   it("keeps the official link when a case page cannot be read and rejects unindexed URLs", async () => {

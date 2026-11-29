@@ -17,7 +17,7 @@ vi.mock("../../observability/sentry", async (importOriginal) => ({
 
 import { BlockedDestinationError } from "../../blockedDestination";
 import { scrubEvent } from "../../observability/sentry";
-import { WebPageUnreadableError, readWebPage } from "../pageReader";
+import { WebPageUnreadableError, readPublicHtmlArticle, readWebPage } from "../pageReader";
 
 const ARTICLE = `<!doctype html>
 <html>
@@ -64,6 +64,15 @@ describe("readWebPage", () => {
             "[statutory text](https://www.legislation.gov.uk/ukpga/2006/46/section/172)",
         );
         expect(result.text).not.toContain("Copyright Example Law");
+    });
+
+    it("keeps only the official article paragraphs for exact quotation and display", async () => {
+        const html = `<main><nav>打印本页</nav><div class="txt_txt"><p><strong>裁判要点</strong></p><p>应当核对<a href="/notice">通知内容</a>。</p></div><footer>责任编辑</footer></main>`;
+        guardedFetch.mockResolvedValue(page(html, "text/html"));
+        const article = await readPublicHtmlArticle("https://example.test/case", ".txt_txt");
+        expect(article.text).toBe("裁判要点\n\n应当核对通知内容。");
+        guardedFetch.mockResolvedValue(page("<main>页面维护</main>", "text/html"));
+        await expect(readPublicHtmlArticle("https://example.test/case", ".txt_txt")).rejects.toBeInstanceOf(WebPageUnreadableError);
     });
 
     it("decodes text in the charset the server declares", async () => {

@@ -11,7 +11,7 @@ import {
   searchChinaLegalLibrary,
 } from "../../lib/chinaLegalLibrary";
 import type { ExternalSource, SourceDocument } from "../../lib/sourceDocuments";
-import { readWebPage } from "../../lib/webSearch/pageReader";
+import { readPublicHtmlArticle, readWebPage } from "../../lib/webSearch/pageReader";
 import type { SourceProvider } from "./sourceDocuments.types";
 
 function inputText(value: unknown) {
@@ -101,9 +101,11 @@ export async function readChinaLegalDocument(
   if (!item) return { ok: false, error: "当前目录中找不到这个最高法发布条目。" };
   const reference = chinaCaseCitation(item);
   try {
-    const page = await readWebPage(item.url, { signal: options.signal });
-    const finalUrl = new URL(page.url);
     const reprint = item.id === "reprint-45";
+    const page = reprint
+      ? await readWebPage(item.url, { signal: options.signal })
+      : await readPublicHtmlArticle(item.url, ".txt_txt", options.signal);
+    const finalUrl = new URL(page.url);
     const official = finalUrl.origin === "https://www.court.gov.cn" &&
       finalUrl.pathname.endsWith(`/xiangqing/${item.id}.html`);
     let body = page.text;
