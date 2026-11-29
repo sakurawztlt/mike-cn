@@ -9,6 +9,8 @@ describe("buildSystemPrompt", () => {
                 "You are Mike, an AI legal assistant for lawyers and legal professionals.",
             );
             expect(prompt).toContain("Do not fabricate document content.");
+            expect(prompt).toContain("Preserve case and punctuation in identifiers");
+            expect(prompt).toContain("point out the uncertain character");
             expect(prompt).toContain(
                 "In user-facing responses, use natural language only",
             );
