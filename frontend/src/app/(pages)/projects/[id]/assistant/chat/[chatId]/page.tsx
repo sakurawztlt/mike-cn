@@ -102,6 +102,7 @@ import type {
 } from "@/app/components/shared/types";
 import { panelDocumentFromCitation, panelDocumentFromCaseEvent, panelDocumentType } from "@/app/components/shared/types";
 import { isExternalSourceDocument } from "@/app/components/shared/documentCapabilities";
+import { resolveDocumentViewType } from "@/app/lib/documentViewType";
 import { panelDocumentAtVersion } from "@/app/lib/panelDocumentAtVersion";
 import { resolvePanelDocumentVersionResult } from "@/app/components/assistant/panelDocumentVersion";
 import type { DocumentContentMode } from "@/app/components/shared/DocumentContent";
@@ -562,17 +563,18 @@ export default function ProjectAssistantChatPage({ params }: Props) {
         filename: string;
         versionId: string | null;
         versionNumber: number | null;
+        fileType?: string | null;
     }) => {
         openTab(
             args.documentId,
             args.filename,
             undefined,
             args.versionId,
-            undefined,
+            args.fileType,
             {
                 document_id: args.documentId,
                 title: args.filename,
-                type: panelDocumentType(args.filename),
+                type: args.fileType ? resolveDocumentViewType({ filename: args.filename, fileType: args.fileType }) : panelDocumentType(args.filename),
                 version_id: args.versionId,
                 version_number: args.versionNumber,
                 quotes: [],
@@ -1337,7 +1339,10 @@ export default function ProjectAssistantChatPage({ params }: Props) {
         activeCitation,
         resolvingEdits,
         resolvedEditStatuses,
-        onDocClick: handleDocClick,
+        onDocClick: (file: Document) => handleOpenDocument({
+            documentId: file.id, filename: file.filename, fileType: file.file_type,
+            versionId: file.current_version_id ?? null, versionNumber: file.active_version_number ?? null,
+        }),
         onCitationClick: handleCitationClick,
         onCaseClick: handleCaseClick,
         onOpenDocument: handleOpenDocument,
@@ -1535,6 +1540,7 @@ export default function ProjectAssistantChatPage({ params }: Props) {
                                 documents={project?.documents ?? []}
                                 folders={project?.folders ?? []}
                                 selectedDocId={selectedDocId}
+                                previewDocument={activeTab?.sourceDocument}
                                 onDocClick={handleDocClick}
                                 onDownloadDoc={
                                     explorerDownload.downloadDocument

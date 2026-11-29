@@ -5,6 +5,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { ClipboardCheck, Waypoints } from "lucide-react";
 import { playbookPath } from "../playbooks/PlaybookTable";
+import { VersionChip } from "../shared/VersionChip";
 import { FileTypeIcon } from "../shared/FileTypeIcon";
 import type { MessageFile } from "../shared/types";
 import { LIQUID_GLASS_FLAT_CLASS, ExcerptModalUI, ExcerptPillUI } from "@mike/ui";
@@ -98,6 +99,7 @@ export function UserMessage({
                         )}
                         {hasFiles &&
                             files.map((f, i) => {
+                                const name = f.version_number ? `${f.filename} V${f.version_number}` : f.filename;
                                 const className =
                                     `inline-flex items-center gap-1 rounded-[10px] py-0.5 pl-2 pr-2.5 text-xs text-gray-800 ${LIQUID_GLASS_FLAT_CLASS}`;
                                 const fileContent = (
@@ -109,6 +111,7 @@ export function UserMessage({
                                         <span className="max-w-[140px] truncate">
                                             {f.filename}
                                         </span>
+                                        <VersionChip n={f.version_number} size="sm" />
                                     </>
                                 );
                                 return f.document_id && onFileClick ? (
@@ -116,7 +119,7 @@ export function UserMessage({
                                         key={i}
                                         type="button"
                                         onClick={() => onFileClick(f)}
-                                        aria-label={tUi("Open {0}", f.filename)}
+                                        aria-label={tUi("Open {0}", name)}
                                         className={`${className} cursor-pointer transition-colors hover:bg-white/80`}
                                     >
                                         {fileContent}

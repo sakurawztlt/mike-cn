@@ -3,6 +3,7 @@
 import { useUiText } from "@/app/i18n/uiLanguage";
 import type { ReactNode } from "react";
 import { Loader2, X } from "lucide-react";
+import { VersionChip } from "./VersionChip";
 import { FileTypeIcon } from "@/app/components/shared/FileTypeIcon";
 import { LIQUID_GLASS_FLAT_CLASS } from "@/app/components/ui/liquid-surface";
 import { cn } from "@/app/lib/utils";
@@ -13,6 +14,7 @@ import { cn } from "@/app/lib/utils";
  */
 export function DocumentPill({
   filename,
+  versionNumber,
   fileType,
   icon,
   status,
@@ -23,6 +25,7 @@ export function DocumentPill({
   removeDisabled = false,
 }: {
   filename: string;
+  versionNumber?: number | null;
   /** A file type or a filename; defaults to `filename`. */
   fileType?: string | null;
   /** Shown in place of the file icon, such as a progress spinner. */
@@ -40,6 +43,7 @@ export function DocumentPill({
   removeDisabled?: boolean;
 }) {
     const tUi = useUiText();
+  const name = versionNumber ? `${filename} V${versionNumber}` : filename;
   const label = (
     <>
       {icon ?? (
@@ -49,12 +53,13 @@ export function DocumentPill({
         />
       )}
       <span className="max-w-[140px] truncate">{filename}</span>
+      <VersionChip n={versionNumber} size="sm" />
       {status && <span className="sr-only">, {status}</span>}
     </>
   );
   return (
     <div
-      title={status ? `${filename} · ${status}` : filename}
+      title={status ? `${name} · ${status}` : name}
       className={cn(
         "inline-flex items-center rounded-[10px] text-xs",
         tone === "error" ? "text-red-600" : "text-gray-800",
@@ -66,7 +71,7 @@ export function DocumentPill({
         <button
           type="button"
           onClick={onOpen}
-          aria-label={tUi("Open {0}", filename)}
+          aria-label={tUi("Open {0}", name)}
           className="inline-flex min-w-0 items-center gap-1 py-0.5 pl-2 transition-colors hover:text-gray-950"
         >
           {label}
@@ -86,7 +91,7 @@ export function DocumentPill({
           type="button"
           onClick={onRemove}
           disabled={removeDisabled}
-          aria-label={tUi("Remove {0}", filename)}
+          aria-label={tUi("Remove {0}", name)}
           className="mx-1 rounded-full p-0.5 text-gray-400 transition-colors hover:bg-gray-900/5 hover:text-gray-700 disabled:pointer-events-none disabled:opacity-40"
         >
           <X className="h-2.5 w-2.5" />

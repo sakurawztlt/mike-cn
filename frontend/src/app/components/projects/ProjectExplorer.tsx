@@ -1,6 +1,7 @@
 "use client";
 
 import { UiText, useUiText } from "@/app/i18n/uiLanguage";
+import { attachmentFromPreview } from "@/app/lib/documentAttachment";
 import { indexFolderDirectory } from "../shared/folderDirectoryIndex";
 import { isProjectItemDrag } from "@/app/lib/projectDragTypes";
 import { setRowDragPreview } from "@/app/lib/rowDragPreview";
@@ -22,6 +23,7 @@ import {
 } from "lucide-react";
 import type {
     Document,
+    PanelDocument,
     Folder as ProjectFolder,
 } from "@/app/components/shared/types";
 import { documentContextMenuItems } from "@/app/components/shared/DocumentTabActions";
@@ -46,6 +48,7 @@ interface Props {
     documents: Document[];
     folders?: ProjectFolder[];
     selectedDocId?: string | null;
+    previewDocument?: PanelDocument;
     onDocClick: (doc: Document) => void;
     onAddToChat?: (doc: Document) => void;
     onDownloadDoc?: (doc: Document) => Promise<void>;
@@ -84,6 +87,7 @@ export const ProjectExplorer = forwardRef<ProjectExplorerHandle, Props>(function
     selectedDocId,
     onDocClick,
     onAddToChat,
+    previewDocument,
     onDownloadDoc,
     onDownloadFolder,
     downloading = false,
@@ -114,6 +118,7 @@ export const ProjectExplorer = forwardRef<ProjectExplorerHandle, Props>(function
     const contextDocument = contextMenu?.docId
         ? documents.find((document) => document.id === contextMenu.docId)
         : undefined;
+    const attachment = contextDocument && attachmentFromPreview(contextDocument, previewDocument);
     const contextFolder = contextMenu?.folderId
         ? folders.find((folder) => folder.id === contextMenu.folderId)
         : undefined;
@@ -517,7 +522,7 @@ export const ProjectExplorer = forwardRef<ProjectExplorerHandle, Props>(function
                 >
                     {contextDocument && documentContextMenuItems({
                         onOpen: () => onDocClick(contextDocument),
-                        onAddToChat: onAddToChat ? () => onAddToChat(contextDocument) : undefined,
+                        onAddToChat: attachment && onAddToChat ? () => onAddToChat(attachment) : undefined,
                         onDownload: onDownloadDoc ? () => onDownloadDoc(contextDocument) : undefined,
                         onRename: onRenameDoc ? () => {
                             setRenameValue(contextDocument.filename);
@@ -533,7 +538,9 @@ export const ProjectExplorer = forwardRef<ProjectExplorerHandle, Props>(function
                             onSelect={onSelect}
                         >
                             {Icon && <Icon aria-hidden="true" className="h-3.5 w-3.5" />}
-                            {label}
+                            {label === "Add to chat" && attachment?.active_version_number
+                                ? tUi("Add V{0} to chat", attachment.active_version_number)
+                                : tUi(label)}
                         </DropdownItem>
                     ))}
                     {contextFolder && onDownloadFolder && (

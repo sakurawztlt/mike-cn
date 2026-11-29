@@ -12,7 +12,7 @@ import {
     DocumentTabActions,
     type DocumentActions,
 } from "@/app/components/shared/DocumentTabActions";
-import { Plus, X } from "lucide-react";
+import { Ellipsis, Plus, X } from "lucide-react";
 import { FileTypeIcon } from "@/app/components/shared/FileTypeIcon";
 import { VersionChip } from "@/app/components/shared/VersionChip";
 import type { TabDropPosition } from "@/app/lib/reorderTabs";
@@ -170,6 +170,8 @@ export function DocumentTabBar({
                                 actions={tab.actions ?? {}}
                             >
                                 {({
+                                    menuOpen,
+                                    onOpenMenu,
                                     onContextMenu,
                                     onMenuKeyDown,
                                     renaming,
@@ -330,6 +332,19 @@ export function DocumentTabBar({
                                                 />
                                             )}
                                         </div>
+                                        {isActive && onOpenMenu && !renaming && (
+                                            <button
+                                                type="button"
+                                                aria-haspopup="menu"
+                                                aria-expanded={menuOpen}
+                                                aria-label={tUi("File actions for {0}", tab.title)}
+                                                title={tUi("File actions for {0}", tab.title)}
+                                                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-gray-600 hover:bg-app-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                                onClick={onOpenMenu}
+                                            >
+                                                <Ellipsis aria-hidden="true" className="h-4 w-4" />
+                                            </button>
+                                        )}
                                         <button
                                             type="button"
                                             onClick={(event) => {

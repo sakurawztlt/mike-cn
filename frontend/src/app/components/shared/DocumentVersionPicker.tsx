@@ -91,7 +91,7 @@ export function DocumentVersionPicker({
                     className="h-auto gap-0.5 p-0.5"
                     aria-label={
                         displayedNumber
-                            ? `Choose document version, currently V${displayedNumber}`
+                            ? tUi("Choose document version, currently V{0}", displayedNumber)
                             : tUi("Choose document version")
                     }
                     title={

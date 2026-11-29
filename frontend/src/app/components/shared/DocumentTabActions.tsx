@@ -179,6 +179,8 @@ export function DocumentTabActions({
     filename: string;
     actions: DocumentActions;
     children: (props: {
+        onOpenMenu?: (event: MouseEvent<HTMLButtonElement>) => void;
+        menuOpen: boolean;
         onContextMenu: (event: MouseEvent<HTMLElement>) => void;
         onMenuKeyDown: (event: KeyboardEvent<HTMLElement>) => boolean;
         renaming: boolean;
@@ -214,6 +216,13 @@ export function DocumentTabActions({
             modal={false}
         >
             {children({
+                menuOpen: !!position,
+                onOpenMenu: items.length ? (event) => {
+                    event.stopPropagation();
+                    const trigger = event.currentTarget;
+                    const rect = trigger.getBoundingClientRect();
+                    open(trigger, rect.left, rect.bottom);
+                } : undefined,
                 onContextMenu: (event) => {
                     if (renaming || !items.length) return;
                     event.preventDefault();
@@ -294,7 +303,7 @@ export function DocumentTabActions({
                             }}
                         >
                             {Icon && <Icon className="h-3.5 w-3.5" />}
-                            {label}
+                            {tUi(label)}
                         </DropdownItem>
                     ),
                 )}

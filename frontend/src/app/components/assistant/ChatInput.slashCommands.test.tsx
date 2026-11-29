@@ -150,6 +150,24 @@ describe("ChatInput workflow slash commands", () => {
         );
     });
 
+    it("keeps two editions of one file independently removable and sends both pins", async () => {
+        const ref = createRef<ChatInputHandle>();
+        const onSubmit = vi.fn();
+        const user = userEvent.setup();
+        const first = { id: "contract", filename: "contract.pdf", current_version_id: "v1", active_version_number: 1 } as Document;
+        const second = { ...first, current_version_id: "v2", active_version_number: 2 };
+        render(<ChatInput ref={ref} onSubmit={onSubmit} onCancel={vi.fn()} isLoading={false} />);
+        act(() => { ref.current?.addDoc(second); ref.current?.addDoc(first); ref.current?.addDoc(first); });
+        await user.click(screen.getByRole("button", { name: "Remove contract.pdf V2" }));
+        expect(screen.getByRole("button", { name: "Remove contract.pdf V1" })).toBeInTheDocument();
+        act(() => ref.current?.addDoc(second));
+        await user.type(screen.getByRole("combobox"), "Compare{Enter}");
+        expect(onSubmit.mock.calls[0][0].files).toEqual([
+            { document_id: "contract", filename: "contract.pdf", version_id: "v1", version_number: 1 },
+            { document_id: "contract", filename: "contract.pdf", version_id: "v2", version_number: 2 },
+        ]);
+    });
+
     it("attaches the selected workflow without submitting", async () => {
         const onSubmit = vi.fn();
         const user = userEvent.setup();

@@ -874,8 +874,8 @@ export function ProjectChatPanel({
                                                     documentId:
                                                         file.document_id,
                                                     filename: file.filename,
-                                                    versionId: null,
-                                                    versionNumber: null,
+                                                    versionId: file.version_id ?? null,
+                                                    versionNumber: file.version_number ?? null,
                                                 });
                                             }}
                                         />

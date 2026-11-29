@@ -1,6 +1,7 @@
 "use client";
 
 import { useUiText } from "@/app/i18n/uiLanguage";
+import { attachmentFromPreview } from "@/app/lib/documentAttachment";
 import { DocumentTabBar } from "@/app/components/shared/DocumentTabBar";
 import { LegalSourceIcon } from "@/app/components/shared/LegalSourceIcon";
 import {
@@ -73,7 +74,7 @@ export function ProjectDocumentTabs({
                     actions: {
                         onAddToChat:
                             document && onAddToChat
-                                ? () => onAddToChat(document)
+                                ? () => onAddToChat(attachmentFromPreview(document, tab.sourceDocument))
                                 : undefined,
                         onDownload:
                             document && onDownloadDoc

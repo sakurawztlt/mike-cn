@@ -27,6 +27,7 @@ import {
     ExcerptPillUI,
 } from "@mike/ui";
 import { UploadOverlay } from "./UploadOverlay";
+import { attachmentKey } from "@/app/lib/documentAttachment";
 import { DocumentPill } from "../shared/DocumentPill";
 import { AddDocumentsModal } from "../modals/AddDocumentsModal";
 import { AssistantWorkflowModal } from "./AssistantWorkflowModal";
@@ -364,26 +365,16 @@ function ChatInputForChatImpl(
         };
     }, [slashCommandsLoading, workspace]);
 
-    const handleAddDocsFromSelector = useCallback(
-        (selectedDocs: Document[]) => {
-            setAttachedDocs((prev) => {
-                const existing = new Set(prev.map((d) => d.id));
-                return [
-                    ...prev,
-                    ...selectedDocs.filter((d) => !existing.has(d.id)),
-                ];
-            });
-        },
-        [],
-    );
-
     const addAttachedDocuments = useCallback((documents: Document[]) => {
         setAttachedDocs((prev) => {
-            const existing = new Set(prev.map((document) => document.id));
-            return [
-                ...prev,
-                ...documents.filter((document) => !existing.has(document.id)),
-            ];
+            const existing = new Set(prev.map(attachmentKey));
+            const added = documents.filter((doc) => {
+                const key = attachmentKey(doc);
+                if (existing.has(key)) return false;
+                existing.add(key);
+                return true;
+            });
+            return added.length ? [...prev, ...added] : prev;
         });
     }, []);
 
@@ -501,12 +492,7 @@ function ChatInputForChatImpl(
     );
 
     useImperativeHandle(ref, () => ({
-        addDoc: (doc: Document) => {
-            setAttachedDocs((prev) => {
-                if (prev.some((d) => d.id === doc.id)) return prev;
-                return [...prev, doc];
-            });
-        },
+        addDoc: (doc: Document) => addAttachedDocuments([doc]),
         addFiles: (files: File[]) => {
             void handleDroppedFiles(files);
         },
@@ -797,8 +783,9 @@ function ChatInputForChatImpl(
                             )}
                             {attachedDocs.map((doc) => (
                                 <DocumentPill
-                                    key={doc.id}
+                                    key={attachmentKey(doc)}
                                     filename={doc.filename}
+                                    versionNumber={doc.active_version_number}
                                     fileType={doc.file_type}
                                     onOpen={
                                         onDocumentClick
@@ -807,7 +794,7 @@ function ChatInputForChatImpl(
                                     }
                                     onRemove={() =>
                                         setAttachedDocs((prev) =>
-                                            prev.filter((d) => d.id !== doc.id),
+                                            prev.filter((d) => attachmentKey(d) !== attachmentKey(doc)),
                                         )
                                     }
                                 />
@@ -981,7 +968,7 @@ function ChatInputForChatImpl(
                 open={docSelectorOpen}
                 keepMounted
                 onClose={() => setDocSelectorOpen(false)}
-                onSelect={handleAddDocsFromSelector}
+                onSelect={addAttachedDocuments}
                 initialSelectedDocuments={attachedDocs}
                 externalUploadedDocuments={droppedDocuments}
                 initialTab={docSelectorInitialTab}

@@ -27,6 +27,17 @@ vi.mock("@/app/components/shared/DocumentContent", () => ({
     },
 }));
 
+it("attaches the edition shown in the project tab using its visible actions button", () => {
+    const onAddToChat = vi.fn();
+    const file = { id: "a", filename: "contract.pdf", current_version_id: "v2", active_version_number: 2 } as Document;
+    render(<ProjectDocumentTabs tabs={[{ documentId: file.id, filename: "draft.pdf", sourceDocument: {
+        document_id: file.id, title: "draft.pdf", type: "pdf", metadata: [], quotes: [], version_id: "v1", version_number: 1,
+    } }]} documents={[file]} activeTabId={file.id} onActivate={vi.fn()} onClose={vi.fn()} onReorder={vi.fn()} onAddToChat={onAddToChat} />);
+    fireEvent.click(screen.getByRole("button", { name: "File actions for draft.pdf" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Add to chat" }));
+    expect(onAddToChat).toHaveBeenCalledWith(expect.objectContaining({ id: file.id, filename: "draft.pdf", current_version_id: "v1", active_version_number: 1 }));
+});
+
 function Harness({
     surface,
     rename,

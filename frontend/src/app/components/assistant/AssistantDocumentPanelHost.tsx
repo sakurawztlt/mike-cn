@@ -11,6 +11,7 @@ import {
     renameLibraryDocument,
     renameProjectDocument,
 } from "@/app/lib/mikeApi";
+import { attachmentFromPreview } from "@/app/lib/documentAttachment";
 import { panelDocumentAtVersion } from "@/app/lib/panelDocumentAtVersion";
 import { userFacingApiError } from "@/app/lib/userFacingError";
 import { cn } from "@/app/lib/utils";
@@ -116,7 +117,7 @@ export function AssistantDocumentPanelHost({
                                 const file = await getDocument(
                                     document.document_id,
                                 );
-                                getTargetPane(true)?.addDocument(file);
+                                getTargetPane(true)?.addDocument(attachmentFromPreview(file, document));
                             },
                             onRename: async (filename) => {
                                 const file = await getDocument(
