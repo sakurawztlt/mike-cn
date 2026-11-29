@@ -29,7 +29,7 @@ import { resolveDocumentViewType } from "@/app/lib/documentViewType";
  *   - "edit":      title row + tracked change + viewer.
  */
 export type DocumentContentMode =
-    | { kind: "document" }
+    | { kind: "document"; initialPdfPage?: number }
     | { kind: "citation"; citation: Citation }
     | {
           kind: "edit";
@@ -347,6 +347,7 @@ export function DocumentContent({
                         rounded={false}
                         quotes={active ? activeViewerQuotes : undefined}
                         quoteFocusKey={quoteFocusKey}
+                        initialPage={mode.kind === "document" ? mode.initialPdfPage : undefined}
                     />
                 )}
             </DocumentAnnotationLayer>

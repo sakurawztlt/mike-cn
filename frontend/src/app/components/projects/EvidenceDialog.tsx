@@ -179,6 +179,9 @@ export function EvidenceDialog({
     }
   }
   const num = pin?.number ?? entry?.version_number;
+  const pdf =
+    entry?.file_type === "pdf" ||
+    (entry?.filename ?? file?.filename ?? "").toLowerCase().endsWith(".pdf");
   return (
     <Modal
       open
@@ -223,6 +226,11 @@ export function EvidenceDialog({
               <label className="block space-y-1 text-sm">
                 <span>{t(label)}</span>
                 <Input
+                  aria-describedby={
+                    key === "locator" && pdf
+                      ? "evidence-pdf-page-hint"
+                      : undefined
+                  }
                   maxLength={limit}
                   readOnly={busy || unavailable}
                   value={notes[key]}
@@ -232,6 +240,16 @@ export function EvidenceDialog({
                   }
                 />
               </label>
+              {key === "locator" && pdf && (
+                <p
+                  id="evidence-pdf-page-hint"
+                  className="text-sm text-muted-foreground"
+                >
+                  {t(
+                    "For a PDF, start with “p. 3” to open the third page of the file.",
+                  )}
+                </p>
+              )}
               {entry && conflicts.includes(key) && (
                 <div
                   className="space-y-2 rounded-md border border-input p-2 text-sm"

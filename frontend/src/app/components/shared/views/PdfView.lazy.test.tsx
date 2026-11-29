@@ -1,4 +1,4 @@
-import { act, render, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PdfView } from "./PdfView";
 const mocks = vi.hoisted(() => ({ render: vi.fn(), stream: vi.fn(), result: {type:"pdf",buffer:new ArrayBuffer(4)}, waits: new Map<number, Promise<void>>(), docGate: null as Promise<void> | null, observe: vi.fn(), observer: null as IntersectionObserverCallback | null }));
@@ -38,6 +38,23 @@ describe("PDF page rendering", () => {
         await act(async () => {mocks.observer!([{target,isIntersecting:true} as IntersectionObserverEntry],{} as IntersectionObserver);});
         expect(mocks.render).toHaveBeenCalledTimes(2);
         expect(mocks.render).toHaveBeenLastCalledWith(50);
+    });
+    it("opens a filed page without rendering earlier pages and allows a reviewer to jump to a different page", async () => {
+        const view = render(<PdfView doc={{document_id:"doc"}} initialPage={50} />);
+        await waitFor(() => expect(mocks.render).toHaveBeenCalledWith(50));
+        expect(mocks.render).not.toHaveBeenCalledWith(1);
+        const input = await view.findByRole("spinbutton", {name: "PDF page"});
+        expect(input).toHaveValue(50);
+        const target = view.container.querySelector('[data-page="7"]')!;
+        vi.spyOn(target, "getBoundingClientRect").mockReturnValue({top: 700} as DOMRect);
+        fireEvent.change(input, {target: {value: "7"}});
+        fireEvent.click(view.getByRole("button", {name: "Go to page"}));
+        expect(HTMLElement.prototype.scrollTo).toHaveBeenLastCalledWith(expect.objectContaining({top:700}));
+    });
+    it("opens a readable cover and reports an annotation beyond the PDF's last page", async () => {
+        const view = render(<PdfView doc={{document_id:"doc"}} initialPage={101} />);
+        expect(await view.findByText("The annotation refers to page 101. This PDF has 100 pages.")).toBeVisible();
+        await waitFor(() => expect(mocks.render).toHaveBeenCalledWith(1));
     });
     it("renders a cited page directly without painting earlier pages", async () => {
         render(<PdfView doc={{document_id:"doc"}} quotes={[{page:50,quote:"Page 50 content"}]} />);

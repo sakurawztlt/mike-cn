@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Loader2, ZoomIn, ZoomOut } from "lucide-react";
+import { ArrowRight, Loader2, ZoomIn, ZoomOut } from "lucide-react";
 import {
     useFetchSingleDoc,
     type DocResult,
@@ -16,6 +16,7 @@ import {
 import { createPdfQuoteMatcher, normalizePdfQuoteText } from "./pdfQuoteSearch";
 import { orderTextItemLines, type TextItemGeometry } from "./pdfTextOrder";
 import { LIQUID_GLASS_TRANSLUCENT_CLASS } from "@mike/ui";
+import { useUiText } from "@/app/i18n/uiLanguage";
 import { viewRoundingClass, type ViewRounding } from "./viewRounding";
 
 interface Props {
@@ -29,6 +30,8 @@ interface Props {
     /** Back-compat single-quote API. Ignored if `quotes` is provided. */
     quote?: string;
     fallbackPage?: number;
+    /** One-based physical PDF page recorded on an evidence entry. */
+    initialPage?: number;
     rounded?: ViewRounding;
 }
 
@@ -215,8 +218,10 @@ export function PdfView({
     quoteFocusKey,
     quote,
     fallbackPage,
+    initialPage,
     rounded = true,
 }: Props) {
+    const t = useUiText();
     const containerRef = useRef<HTMLDivElement>(null);
     const scrollContainerRef = useRef<HTMLDivElement>(null);
     const pdfDocRef = useRef<import("pdfjs-dist").PDFDocumentProxy | null>(
@@ -258,6 +263,7 @@ export function PdfView({
     const [zoom, setZoom] = useState(1.0);
     const [currentPage, setCurrentPage] = useState(1);
     const [numPages, setNumPages] = useState(0);
+    const [pageInput, setPageInput] = useState<string | null>(null);
     const [pdfLoadError, setPdfLoadError] = useState<{
         result: DocResult;
         message: string;
@@ -431,8 +437,15 @@ export function PdfView({
             lib.TextLayer.cleanup();
 
             setNumPages(doc.numPages);
-            setCurrentPage(1);
-            currentPageRef.current = 1;
+            const restorePage =
+                scrollToPage &&
+                Number.isInteger(scrollToPage) &&
+                scrollToPage > 0 &&
+                scrollToPage <= doc.numPages
+                    ? scrollToPage
+                    : 1;
+            setCurrentPage(restorePage);
+            currentPageRef.current = restorePage;
 
             const hasCitation = list.length > 0;
             if (hasCitation && scrollContainerRef.current) {
@@ -571,7 +584,7 @@ export function PdfView({
                 pageObserverRef.current?.observe(wrapper);
             }
             // Initial paint is bounded; the observer/scroll handler paints nearby pages.
-            if (!list.length) await renderedPagesRef.current[(scrollToPage ?? 1) - 1]?.ensureRendered();
+            if (!list.length) await renderedPagesRef.current[restorePage - 1]?.ensureRendered();
 
             if (isStale()) return;
 
@@ -603,14 +616,8 @@ export function PdfView({
                 await renderedPagesRef.current[targetPage - 1]?.ensureRendered();
                 if (isStale()) return;
                 if (!superseded()) scrollToHighlightOnPage(targetPage);
-            } else if (!hasCitation && scrollToPage && scrollToPage > 1) {
-                // Restore scroll position after zoom re-render
-                const pageEntry = renderedPagesRef.current[scrollToPage - 1];
-                if (pageEntry)
-                    pageEntry.wrapper.scrollIntoView({
-                        behavior: "instant" as ScrollBehavior,
-                        block: "start",
-                    });
+            } else if (!hasCitation && restorePage > 1) {
+                scrollToHighlightOnPage(restorePage);
             }
 
             reveal();
@@ -751,6 +758,7 @@ export function PdfView({
         sourceTextRef.current = new Map();
         quoteListRef.current = quoteList;
         zoomRef.current = 1.0;
+        currentPageRef.current = initialPage ?? 1;
         const list = quoteList;
 
         let cancelled = false;
@@ -760,6 +768,7 @@ export function PdfView({
             if (cancelled) return;
             setZoom(1.0);
             setNumPages(0);
+            setPageInput(null);
             setPdfLoadError(null);
         });
 
@@ -775,7 +784,7 @@ export function PdfView({
             const pdfDoc = await loadingTask.promise;
             if (cancelled) return;
             pdfDocRef.current = pdfDoc;
-            await renderPDF(pdfDoc, list);
+            await renderPDF(pdfDoc, list, initialPage);
         })().catch(() => {
             if (!cancelled)
                 setPdfLoadError({ result, message: "Failed to load document." });
@@ -789,14 +798,14 @@ export function PdfView({
             renderedPagesRef.current = [];
             void loadingTask?.destroy().catch(() => {});
         };
-    }, [result, renderPDF]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [result, renderPDF, initialPage]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // Re-render at new scale when container is resized (debounced 150ms)
     useEffect(() => {
         if (!pdfDocRef.current) return;
         const timer = setTimeout(() => {
             if (pdfDocRef.current) {
-                renderPDF(pdfDocRef.current, quoteListRef.current);
+                renderPDF(pdfDocRef.current, quoteListRef.current, currentPageRef.current);
             }
         }, 150);
         return () => clearTimeout(timer);
@@ -847,6 +856,15 @@ export function PdfView({
         <div
             className={`document-canvas relative flex flex-col flex-1 overflow-hidden ${viewRoundingClass(rounded)}`}
         >
+            {numPages > 0 && initialPage != null && initialPage > numPages && (
+                <p role="status" className="shrink-0 px-3 py-2 text-sm">
+                    {t(
+                        "The annotation refers to page {0}. This PDF has {1} pages.",
+                        initialPage,
+                        numPages,
+                    )}
+                </p>
+            )}
             <div
                 ref={scrollContainerRef}
                 data-document-scroll-viewport
@@ -866,20 +884,63 @@ export function PdfView({
             </div>
             {numPages > 0 && (
                 <>
-                    {/* Page counter — bottom left */}
-                    <div className="absolute bottom-4 left-4 pointer-events-none">
-                        <span
-                            className={`flex items-center rounded-full px-3 py-1.5 text-xs font-medium tabular-nums text-gray-700 ${LIQUID_GLASS_TRANSLUCENT_CLASS}`}
+                    <form
+                        className={`absolute bottom-4 left-4 flex items-center gap-1 rounded-full px-2 py-1 text-sm tabular-nums ${LIQUID_GLASS_TRANSLUCENT_CLASS}`}
+                        aria-label={t("PDF navigation")}
+                        onSubmit={(event) => {
+                            event.preventDefault();
+                            const page = Number(pageInput ?? currentPage);
+                            if (
+                                !Number.isInteger(page) ||
+                                page < 1 ||
+                                page > numPages
+                            )
+                                return;
+                            scrollToHighlightOnPage(page);
+                            setPageInput(null);
+                        }}
+                    >
+                        <input
+                            aria-label={t("PDF page")}
+                            type="number"
+                            inputMode="numeric"
+                            enterKeyHint="go"
+                            min={1}
+                            max={numPages}
+                            required
+                            value={pageInput ?? currentPage}
+                            onChange={(event) =>
+                                setPageInput(event.target.value)
+                            }
+                            onFocus={(event) => event.target.select()}
+                            onKeyDown={(event) => {
+                                if (event.key === "Escape") {
+                                    setPageInput(null);
+                                    event.currentTarget.blur();
+                                }
+                            }}
+                            className="min-w-6 appearance-none rounded bg-transparent text-center text-base tabular-nums focus-visible:outline-ring [&::-webkit-inner-spin-button]:appearance-none"
+                            style={{
+                                width: `${String(numPages).length + 1}ch`,
+                            }}
+                        />
+                        <span aria-hidden="true">/ {numPages}</span>
+                        <button
+                            type="submit"
+                            aria-label={t("Go to page")}
+                            title={t("Go to page")}
+                            className="flex size-7 items-center justify-center rounded-full hover:bg-app-surface-hover focus-visible:outline-ring"
                         >
-                            {currentPage}/{numPages}
-                        </span>
-                    </div>
+                            <ArrowRight className="size-4" />
+                        </button>
+                    </form>
 
                     {/* Zoom controls — bottom right */}
                     <div
                         className={`absolute bottom-4 right-4 flex items-center gap-px rounded-full px-1 py-1 ${LIQUID_GLASS_TRANSLUCENT_CLASS}`}
                     >
                         <button
+                            aria-label={t("Zoom out")}
                             onClick={handleZoomOut}
                             disabled={zoom <= ZOOM_MIN}
                             className="flex items-center justify-center w-7 h-7 rounded-full text-gray-600 hover:bg-white/80 disabled:opacity-30 transition-colors"
@@ -890,6 +951,7 @@ export function PdfView({
                             {Math.round(zoom * 100)}%
                         </span>
                         <button
+                            aria-label={t("Zoom in")}
                             onClick={handleZoomIn}
                             disabled={zoom >= ZOOM_MAX}
                             className="flex items-center justify-center w-7 h-7 rounded-full text-gray-600 hover:bg-white/80 disabled:opacity-30 transition-colors"

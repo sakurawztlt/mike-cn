@@ -17,6 +17,7 @@ import {
     EvidenceDialog,
     type EvidenceTarget,
 } from "@/app/components/projects/EvidenceDialog";
+import { evidencePageNumber } from "@/app/components/projects/evidencePageNumber";
 import { EvidenceFilePicker } from "@/app/components/projects/EvidenceFilePicker";
 import { useProjectWorkspace } from "@/app/components/projects/ProjectWorkspace";
 import { DocumentContent } from "@/app/components/shared/DocumentContent";
@@ -41,7 +42,9 @@ function EvidenceDirectory({ id }: { id: string }) {
     const [data, setData] = useState<ProjectEvidenceDirectory | null>(null);
     const [revision, setRevision] = useState(0);
     const [error, setError] = useState("");
-    const [filed, setFiled] = useState<{ id: string; number: number } | null>(null);
+    const [filed, setFiled] = useState<{ id: string; number: number } | null>(
+        null,
+    );
     const [target, setTarget] = useState<EvidenceTarget | null>(null);
     const [remove, setRemove] = useState<ProjectEvidenceItem | null>(null);
     const [removing, setRemoving] = useState(false);
@@ -113,9 +116,28 @@ function EvidenceDirectory({ id }: { id: string }) {
                             {selected.version_number != null &&
                                 `V${selected.version_number}`}
                         </h2>
-                        <p className="my-2 text-sm text-muted-foreground">
-                            {selected.locator} {selected.purpose}
-                        </p>
+                        <dl className="my-2 grid min-w-0 gap-1 text-sm">
+                            {selected.locator && (
+                                <div className="flex flex-wrap gap-x-2">
+                                    <dt className="text-muted-foreground">
+                                        {t("Page or location")}
+                                    </dt>
+                                    <dd className="min-w-0 whitespace-pre-wrap wrap-anywhere">
+                                        {selected.locator}
+                                    </dd>
+                                </div>
+                            )}
+                            {selected.purpose && (
+                                <div className="flex flex-wrap gap-x-2">
+                                    <dt className="text-muted-foreground">
+                                        {t("Fact to prove")}
+                                    </dt>
+                                    <dd className="min-w-0 whitespace-pre-wrap wrap-anywhere">
+                                        {selected.purpose}
+                                    </dd>
+                                </div>
+                            )}
+                        </dl>
                         {selected.availability === "available" &&
                         selected.document_id &&
                         selected.version_id ? (
@@ -126,7 +148,12 @@ function EvidenceDirectory({ id }: { id: string }) {
                             >
                                 <DocumentContent
                                     key={selected.version_id}
-                                    mode={{ kind: "document" }}
+                                    mode={{
+                                        kind: "document",
+                                        initialPdfPage: evidencePageNumber(
+                                            selected.locator,
+                                        ),
+                                    }}
                                     document={{
                                         document_id: selected.document_id,
                                         title: selected.filename,
@@ -158,7 +185,11 @@ function EvidenceDirectory({ id }: { id: string }) {
                 <>
                     <div className="mb-4 flex flex-wrap items-center gap-3">
                         {data.can_edit && documents.length > 0 && (
-                            <EvidenceFilePicker documents={documents} items={data.items} onOpen={setTarget} />
+                            <EvidenceFilePicker
+                                documents={documents}
+                                items={data.items}
+                                onOpen={setTarget}
+                            />
                         )}
                         {data.items.length > 0 && (
                             <>
@@ -180,12 +211,21 @@ function EvidenceDirectory({ id }: { id: string }) {
                         )}
                     </div>
                     {filed && data.items.some((e) => e.id === filed.id) && (
-                        <p role="status" className="mb-3 text-sm"><Link className="underline" href={`${base}?item=${filed.id}`}>{t("Filed as evidence {0}", filed.number)}</Link></p>
+                        <p role="status" className="mb-3 text-sm">
+                            <Link
+                                className="underline"
+                                href={`${base}?item=${filed.id}`}
+                            >
+                                {t("Filed as evidence {0}", filed.number)}
+                            </Link>
+                        </p>
                     )}
                     {data.items.length === 0 ? (
                         <p>
                             {t(
-                                data.can_edit ? "Choose a project file or use “File in this project” beside a chat attachment." : "No evidence has been filed yet.",
+                                data.can_edit
+                                    ? "Choose a project file or use “File in this project” beside a chat attachment."
+                                    : "No evidence has been filed yet.",
                             )}
                         </p>
                     ) : (
@@ -209,7 +249,7 @@ function EvidenceDirectory({ id }: { id: string }) {
                                             {t("Fact to prove")} ·{" "}
                                             {e.purpose || t("Not annotated")}
                                         </p>
-                                        <p className="text-sm">
+                                        <p className="wrap-anywhere text-sm">
                                             {t("Page or location")} ·{" "}
                                             {e.locator || t("Not annotated")}
                                         </p>

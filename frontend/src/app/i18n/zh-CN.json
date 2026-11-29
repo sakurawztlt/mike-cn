@@ -1,4 +1,11 @@
 {
+  "For a PDF, start with “p. 3” to open the third page of the file.": "以“第3页”开头，打开原件时会定位到 PDF 的第 3 页。",
+  "The annotation refers to page {0}. This PDF has {1} pages.": "标注写的是第 {0} 页，这份 PDF 共 {1} 页，请核对页码。",
+  "PDF navigation": "PDF 翻页",
+  "PDF page": "PDF 页码",
+  "Go to page": "跳转到指定页",
+  "Zoom in": "放大",
+  "Zoom out": "缩小",
   "File version": "文件版本",
   "Select a version": "选择版本",
   "Edit notes for evidence {0}": "编辑证据{0}标注",
