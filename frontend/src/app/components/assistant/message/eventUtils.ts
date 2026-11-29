@@ -69,6 +69,8 @@ export function toolCallLabel(name: string): string {
     if (name === "courtlistener_read_case") return "Reading case...";
     if (name === "courtlistener_verify_citations")
         return "Verifying citations...";
+    if (name === "search_cn_legal_sources") return "Searching Chinese laws and cases...";
+    if (name === "read_cn_legal_source") return "Reading the legal source...";
     if (name === "web_search") return "Searching the web...";
     if (name === "read_webpage") return "Reading web page...";
     if (name === "delegate") return "Starting a subagent...";

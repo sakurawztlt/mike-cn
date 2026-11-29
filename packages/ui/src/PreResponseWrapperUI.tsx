@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
+import { useUiCopy } from "./UiCopyProvider";
 import { GlassCardUI } from "./GlassCardUI";
 
 export interface PreResponseWrapperUIProps {
@@ -15,6 +16,7 @@ export interface PreResponseWrapperUIProps {
 }
 
 function ActivityList({ children }: { children: ReactNode }) {
+    const t = useUiCopy();
     const viewportRef = useRef<HTMLDivElement>(null);
     const contentRef = useRef<HTMLDivElement>(null);
     const [hasMoreBelow, setHasMoreBelow] = useState(false);
@@ -64,7 +66,7 @@ function ActivityList({ children }: { children: ReactNode }) {
             <div
                 ref={viewportRef}
                 role="region"
-                aria-label="Assistant activity"
+                aria-label={t("Assistant activity")}
                 tabIndex={0}
                 className="max-h-80 overflow-y-auto overscroll-contain focus-visible:rounded-b-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
             >
@@ -96,6 +98,7 @@ export function PreResponseWrapperUI({
     isStreaming,
     forceOpen = false,
 }: PreResponseWrapperUIProps) {
+    const t = useUiCopy();
     const [userToggled, setUserToggled] = useState(false);
     const [isOpen, setIsOpen] = useState(!shouldMinimize);
     // Once answer content causes a minimize, do not reopen during a transient
@@ -113,14 +116,9 @@ export function PreResponseWrapperUI({
         setIsOpen(!shouldMinimize && !hasMinimizedRef.current);
     }, [forceOpen, shouldMinimize, userToggled]);
 
-    const stepWord = `step${stepCount === 1 ? "" : "s"}`;
-    const subagents =
-        subagentCount > 0
-            ? ` · ${subagentCount} subagent${subagentCount === 1 ? "" : "s"}`
-            : "";
-    const label = isStreaming
-        ? "Working"
-        : `Completed in ${stepCount} ${stepWord}${subagents}`;
+    const steps = t(stepCount === 1 ? "Completed in {0} step" : "Completed in {0} steps").replace("{0}", String(stepCount));
+    const agents = t(subagentCount === 1 ? "{0} subagent" : "{0} subagents").replace("{0}", String(subagentCount));
+    const label = isStreaming ? t("Working") : subagentCount ? `${steps} · ${agents}` : steps;
 
     return (
         <GlassCardUI>

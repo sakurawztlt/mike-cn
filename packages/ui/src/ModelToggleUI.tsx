@@ -1,5 +1,6 @@
 "use client";
 
+import { useUiCopy } from "./UiCopyProvider";
 import * as React from "react";
 import {
   AlertCircle,
@@ -195,6 +196,7 @@ export function ModelToggleUI({
   reasoningLevels = REASONING_LEVELS,
 }: ModelToggleUIProps) {
   const TriggerButton = toolbar ? TabPillButtonUI : "button";
+  const t = useUiCopy();
   const [open, setOpen] = React.useState(false);
   const reasoningInputRef = React.useRef<HTMLInputElement>(null);
   const selected = models.find((model) => model.id === value);
@@ -257,15 +259,15 @@ export function ModelToggleUI({
       <DropdownTrigger asChild>
         <TriggerButton
           type="button"
-          aria-label="Choose model"
+          aria-label={t("Choose model")}
           title={
             loading
-              ? "Checking API keys"
+              ? t("Checking API keys")
               : models.length === 0
-                ? "No API key configured"
+                ? t("No API key configured")
                 : selectedAvailable
-                  ? `Choose model — ${label}`
-                  : "API key missing for selected model"
+                  ? `${t("Choose model")} — ${label}`
+                  : t("API key missing for selected model")
           }
           disabled={loading}
           className={

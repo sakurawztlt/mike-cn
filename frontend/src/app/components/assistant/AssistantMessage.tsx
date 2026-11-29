@@ -460,7 +460,7 @@ function AssistantMessageImpl({
                     isStreaming
                 >
                     <span className="font-medium">
-                        {toolCallLabel(event.name)}
+                        {tUi(toolCallLabel(event.name))}
                     </span>
                 </EventBlock>
             );
