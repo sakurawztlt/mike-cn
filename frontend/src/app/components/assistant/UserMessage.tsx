@@ -21,6 +21,7 @@ interface Props {
     /** The playbook this message ran; its pill links to the playbook. */
     playbook?: { id: string; title: string };
     onFileClick?: (file: MessageFile) => void;
+    onFileEvidence?: (file: MessageFile) => void;
     /** Reveals the workflow this message ran, in the workflow modal. */
     onWorkflowClick?: (workflow: { id: string; title: string }) => void;
 }
@@ -31,6 +32,7 @@ export function UserMessage({
     workflow,
     playbook,
     onFileClick,
+    onFileEvidence,
     onWorkflowClick,
 }: Props) {
     const tUi = useUiText();
@@ -115,15 +117,34 @@ export function UserMessage({
                                     </>
                                 );
                                 return f.document_id && onFileClick ? (
-                                    <button
+                                    <span
                                         key={i}
-                                        type="button"
-                                        onClick={() => onFileClick(f)}
-                                        aria-label={tUi("Open {0}", name)}
-                                        className={`${className} cursor-pointer transition-colors hover:bg-white/80`}
+                                        className="inline-flex flex-wrap items-center gap-1"
                                     >
-                                        {fileContent}
-                                    </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => onFileClick(f)}
+                                            aria-label={tUi("Open {0}", name)}
+                                            className={`${className} cursor-pointer transition-colors hover:bg-white/80`}
+                                        >
+                                            {fileContent}
+                                        </button>
+                                        {onFileEvidence && (
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    onFileEvidence(f)
+                                                }
+                                                aria-label={tUi(
+                                                    "File {0} in this project",
+                                                    name,
+                                                )}
+                                                className="rounded px-1.5 py-1 text-xs text-foreground underline underline-offset-2 hover:bg-app-surface-hover focus-visible:ring-2 focus-visible:ring-ring"
+                                            >
+                                                {tUi("File in this project")}
+                                            </button>
+                                        )}
+                                    </span>
                                 ) : (
                                     <div key={i} className={className}>
                                         {fileContent}

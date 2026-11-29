@@ -55,6 +55,8 @@ import type {
     Message,
     Project,
 } from "@/app/components/shared/types";
+import Link from 'next/link';
+import { EvidenceDialog, type EvidenceTarget } from './EvidenceDialog';
 import { can, roleFromLoaded } from "@/app/lib/permissions";
 import { LIQUID_GLASS_FLAT_CLASS } from "@/app/components/ui/liquid-surface";
 import { cn } from "@/app/lib/utils";
@@ -334,6 +336,12 @@ export function ProjectChatPanel({
     // do have edit access. So the composer is not rendered at all until all
     // three inputs resolve — the message shimmer stands in for the whole
     // surface, and what appears afterwards is already correct.
+    const [filing, setFiling] = useState<EvidenceTarget | null>(null);
+    const [receipt, setReceipt] = useState<{
+        id: string;
+        number: number;
+        existing?: boolean;
+    } | null>(null);
     const projectRole = roleFromLoaded(project);
     const canEditContent = can(projectRole, "content.edit");
     // There is no creator exception on a PROJECT chat. The server derives the
@@ -867,6 +875,7 @@ export function ProjectChatPanel({
                                         <UserMessage
                                             content={msg.content ?? ""}
                                             files={msg.files}
+                                            onFileEvidence={canEditContent ? file=>{setReceipt(null);setFiling({kind:"file",file});}:undefined}
                                             workflow={msg.workflow}
                                             onFileClick={(file) => {
                                                 if (!file.document_id) return;
@@ -951,6 +960,7 @@ export function ProjectChatPanel({
                                 }
                                 onCancel={cancel}
                             >
+                                {receipt && <p role="status" className="mb-1 text-sm"><Link className="underline" href={`/projects/${projectId}/evidence?item=${receipt.id}`}>{tUi(receipt.existing?'Already filed as evidence {0}':'Filed as evidence {0}',receipt.number)}</Link></p>}
                                 <ChatInput
                                     key={`${activeChatId || "new"}:${composerResetKey}`}
                                     ref={chatInputRef}
@@ -982,6 +992,7 @@ export function ProjectChatPanel({
                         : "That API key")}
                 onClose={dismissInvalidApiKey}
             />
+            {filing && <EvidenceDialog projectId={projectId} target={filing} onClose={()=>setFiling(null)} onSaved={item=>{setReceipt(item);setFiling(null);onProjectMutated();}}/>}
         </>
     );
 }

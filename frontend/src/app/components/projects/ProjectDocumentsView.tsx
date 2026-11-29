@@ -287,6 +287,7 @@ export function ProjectDocumentsView({ projectId, folderId = null }: Props) {
 
     const toolbarActions = (
         <div className="flex items-center gap-1.5">
+            <TabPillButtonUI onClick={()=>router.push(`/projects/${projectId}/evidence`)}><UiText message="Evidence directory" /></TabPillButtonUI>
             {selectionActions && (
                 <SelectionActionsMenu
                     open={actionsOpen}

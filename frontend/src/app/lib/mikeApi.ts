@@ -523,6 +523,50 @@ export async function searchProjectDirectory(options: {
     });
 }
 
+export async function getProjectEvidence(projectId: string) {
+    return apiRequest<import("@mike/contracts").ProjectEvidenceDirectory>(
+        "projects.manage",
+        `/projects/${projectId}/evidence`,
+    );
+}
+export async function fileProjectEvidence(
+    projectId: string,
+    file: { document_id: string; version_id: string | null },
+    notes: import("@mike/contracts").ProjectEvidenceNotes,
+) {
+    return apiRequest<{ id: string; number: number; existing: boolean }>(
+        "projects.manage",
+        `/projects/${projectId}/evidence`,
+        {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ ...file, ...notes }),
+        },
+    );
+}
+export async function changeEvidence(
+    projectId: string,
+    id: string,
+    revision: string,
+    notes: import("@mike/contracts").ProjectEvidenceNotes | null,
+) {
+    return apiRequest<{ id: string }>(
+        "projects.manage",
+        `/projects/${projectId}/evidence/${id}`,
+        {
+            method: notes ? "PATCH" : "DELETE",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ revision, ...notes }),
+        },
+    );
+}
+export function evidenceExportUrl(
+    projectId: string,
+    audience: "client" | "team",
+) {
+    return `${API_BASE}/projects/${encodeURIComponent(projectId)}/evidence/export?audience=${audience}`;
+}
+
 export async function listProjectIds(options?: {
     search?: string;
     scope?:
