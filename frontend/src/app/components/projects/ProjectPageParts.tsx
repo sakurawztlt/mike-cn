@@ -463,7 +463,7 @@ export function ProjectPageHeader({
                     disabled: !roleKnown,
                     icon: <Plus className="h-4 w-4" />,
                     label: <span className="hidden sm:inline"><UiText message={"Chat"} /></span>,
-                    title: "Create chat",
+                    title: tUi("Create chat"),
                 }
               : activeSection === "reviews"
                 ? {
@@ -475,7 +475,7 @@ export function ProjectPageHeader({
                         <Plus className="h-4 w-4" />
                     ),
                     label: <span className="hidden sm:inline"><UiText message={"Review"} /></span>,
-                    title: "Create review",
+                    title: tUi("Create review"),
                   }
                 : null;
 
@@ -492,7 +492,7 @@ export function ProjectPageHeader({
                         ? {
                               label: project.name,
                               onClick: onProjectRoot,
-                              title: "Back to project documents",
+                              title: tUi("Back to project documents"),
                           }
                         : {
                               loading: true,
@@ -500,9 +500,9 @@ export function ProjectPageHeader({
                           }),
                 },
                 ...(activeSection === "assistant"
-                    ? [{ label: "Chats" }]
+                    ? [{ label: tUi("Chats") }]
                     : activeSection === "reviews"
-                      ? [{ label: "Tabular Reviews" }]
+                      ? [{ label: tUi("Tabular Reviews") }]
                       : (documentFolderBreadcrumbs ?? [])),
             ]}
             actionGroups={[
@@ -511,12 +511,12 @@ export function ProjectPageHeader({
                         type: "search",
                         value: search,
                         onChange: onSearchChange,
-                        placeholder: "Search…",
+                        placeholder: tUi("Search…"),
                     },
                     {
                         onClick: onOpenAccess,
                         iconOnly: true,
-                        title: "Access",
+                        title: tUi("Access"),
                         icon: <Users className="h-4 w-4" />,
                     },
                     {

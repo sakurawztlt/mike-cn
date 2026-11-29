@@ -741,6 +741,7 @@ export function ProjectSectionToolbar({
     actions?: ReactNode;
     backAction?: (() => void) | null;
 }) {
+    const tUi = useUiText();
     const { activeSection, projectId } = useProjectWorkspace();
     const router = useRouter();
 
@@ -750,9 +751,9 @@ export function ProjectSectionToolbar({
                 backAction
                     ? []
                     : [
-                          { id: "documents", label: "Documents" },
-                          { id: "assistant", label: "Chats" },
-                          { id: "reviews", label: "Tabular Reviews" },
+                          { id: "documents", label: tUi("Documents") },
+                          { id: "assistant", label: tUi("Chats") },
+                          { id: "reviews", label: tUi("Tabular Reviews") },
                       ]
             }
             active={activeSection}

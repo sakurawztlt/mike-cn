@@ -98,7 +98,7 @@ function AccessRolePill({
     const tone = accessRoleTone(role);
     const className = `inline-flex h-6 items-center justify-self-start justify-center gap-1 rounded-full px-2 text-left text-[11px] font-medium ${tone}`;
 
-    if (!editable) return <span className={className}>{accessRoleLabel(role)}</span>;
+    if (!editable) return <span className={className}>{tUi(accessRoleLabel(role))}</span>;
 
     return (
         <Dropdown>
@@ -109,7 +109,7 @@ function AccessRolePill({
                     disabled={disabled}
                     className={`${className} transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 disabled:cursor-wait disabled:opacity-50`}
                 >
-                    <span>{accessRoleLabel(role)}</span>
+                    <span>{tUi(accessRoleLabel(role))}</span>
                     {loading ? (
                         <Loader2 className="h-3 w-3 shrink-0 animate-spin" />
                     ) : (
@@ -128,7 +128,7 @@ function AccessRolePill({
                         onSelect={() => onChange(option)}
                         className={`flex items-center justify-between ${accessRoleMenuTone(option)}`}
                     >
-                        <span>{accessRoleLabel(option)}</span>
+                        <span>{tUi(accessRoleLabel(option))}</span>
                         {role === option ? (
                             <Check className="h-3.5 w-3.5 text-gray-300" />
                         ) : null}
@@ -784,7 +784,7 @@ export function AccessEditor({
                             </h2>
                         }
                         tooltipId="access-role-rights"
-                        infoLabel="About access roles"
+                        infoLabel={tUi("About access roles")}
                     >
                         <div>
                             <p className="mb-2 text-xs font-medium text-gray-700">
@@ -799,10 +799,10 @@ export function AccessEditor({
                                         <dt
                                             className={`font-medium ${accessRoleTextTone(role)}`}
                                         >
-                                            {accessRoleLabel(role)}
+                                            {tUi(accessRoleLabel(role))}
                                         </dt>
                                         <dd className="leading-4 text-gray-500">
-                                            {PROJECT_ROLE_DESCRIPTIONS[role]}
+                                            {tUi(PROJECT_ROLE_DESCRIPTIONS[role])}
                                         </dd>
                                     </div>
                                 ))}
@@ -822,11 +822,11 @@ export function AccessEditor({
                                 <DropdownTrigger asChild>
                                     <button
                                         type="button"
-                                        aria-label={tUi("Role for the new recipient: {0}", accessRoleLabel(newRole))}
+                                        aria-label={tUi("Role for the new recipient: {0}", tUi(accessRoleLabel(newRole)))}
                                         disabled={busy}
                                         className={`${INPUT_GROUP_ROLE_TRIGGER_CLASS} bg-transparent ${accessRoleTextTone(newRole)}`}
                                     >
-                                        <span>{accessRoleLabel(newRole)}</span>
+                                        <span>{tUi(accessRoleLabel(newRole))}</span>
                                         <ChevronDown className="h-3 w-3 shrink-0 text-gray-300" />
                                     </button>
                                 </DropdownTrigger>
@@ -841,7 +841,7 @@ export function AccessEditor({
                                             onSelect={() => onNewRoleChange(role)}
                                             className={`flex items-center justify-between ${accessRoleMenuTone(role)}`}
                                         >
-                                            <span>{accessRoleLabel(role)}</span>
+                                            <span>{tUi(accessRoleLabel(role))}</span>
                                             {newRole === role ? (
                                                 <Check className="h-3.5 w-3.5 text-gray-300" />
                                             ) : null}
@@ -926,7 +926,7 @@ export function AccessEditor({
                                     email.toLowerCase() ===
                                         normalizedCurrentEmail);
                             const name = isYou
-                                ? "You"
+                                ? tUi("You")
                                 : entry.display_name?.trim() || "—";
                             const isPending = pendingEmail === email;
                             return (

@@ -636,7 +636,7 @@ export function ProjectsOverview() {
             </PageHeader>
 
             <TableToolbar
-                items={projectFilters}
+                items={projectFilters.map((filter) => ({ ...filter, label: tUi(filter.label) }))}
                 active={activeFilter}
                 onChange={(nextFilter) => {
                     setActiveFilter(nextFilter);

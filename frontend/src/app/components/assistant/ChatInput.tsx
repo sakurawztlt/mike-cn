@@ -843,11 +843,11 @@ function ChatInputForChatImpl(
                             ref={textareaRef}
                             rows={1}
                             disabled={!composerOpen}
-                            placeholder={placeholderFor({
+                            placeholder={tUi(placeholderFor({
                                 canSend,
                                 chatLoading,
                                 isLoading,
-                            })}
+                            }))}
                             value={value}
                             onChange={(event) => updateInput(event.target)}
                             onPaste={handlePaste}

@@ -35,7 +35,7 @@ export function ProjectWorkspaceTips() {
                 aria-live="polite"
                 className="min-w-0 rounded-full bg-app-surface px-4 py-2 text-xs"
             >
-                <strong><UiText message={"Tip:"} /></strong> {PROJECT_WORKSPACE_TIPS[tipIndex]}
+                <strong><UiText message={"Tip:"} /></strong> {tUi(PROJECT_WORKSPACE_TIPS[tipIndex])}
             </p>
             <div className="flex items-center gap-1">
                 <button

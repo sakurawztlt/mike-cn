@@ -7,6 +7,7 @@ import {
     DropdownItem,
     DropdownTrigger,
 } from "@mike/ui";
+import { useUiText } from "@/app/i18n/uiLanguage";
 import { cn } from "@/app/lib/utils";
 import { LIQUID_GLASS_HOVER_CLASS } from "@/app/components/ui/liquid-surface";
 
@@ -38,6 +39,7 @@ export function HeaderActionsMenu({
      */
     modal?: boolean;
 }) {
+    const tUi = useUiText();
     return (
         <Dropdown modal={modal}>
             <DropdownTrigger asChild>
@@ -49,8 +51,8 @@ export function HeaderActionsMenu({
                         "hover:text-gray-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40",
                         triggerClassName,
                     )}
-                    aria-label={title}
-                    title={title}
+                    aria-label={tUi(title)}
+                    title={tUi(title)}
                 >
                     <MoreHorizontal className="h-4 w-4" />
                 </button>
@@ -62,9 +64,10 @@ export function HeaderActionsMenu({
             >
                 {items.map((item) => {
                     const Icon = item.icon;
-                    return (
+                    const tUi = useUiText();
+    return (
                         <DropdownItem
-                            key={item.label}
+                            key={tUi(item.label)}
                             disabled={item.disabled}
                             variant={
                                 item.variant === "danger"
@@ -79,7 +82,7 @@ export function HeaderActionsMenu({
                             )}
                         >
                             {Icon && <Icon className="h-3.5 w-3.5" />}
-                            {item.label}
+                            {tUi(item.label)}
                         </DropdownItem>
                     );
                 })}

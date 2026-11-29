@@ -153,7 +153,7 @@ export function DocumentTabBar({
             >
                 {tabs.length === 0 ? (
                     <span className="self-center px-2 text-xs text-muted-foreground">
-                        {emptyLabel}
+                        {tUi(emptyLabel)}
                     </span>
                 ) : (
                     tabs.map((tab, index) => {
