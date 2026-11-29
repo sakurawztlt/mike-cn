@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { buildProjectDocContext } from "../contextBuilders";
+import { buildMessages, buildProjectDocContext } from "../contextBuilders";
 import { tableDb } from "../../../../__tests__/helpers/tableDb";
 import type { createServerSupabase } from "../../../../lib/supabase";
 
@@ -47,6 +47,7 @@ function contextDatabase() {
     ],
     document_versions: documents.map((doc, index) => ({
       id: doc.current_version_id,
+      document_id: doc.id,
       filename: `${doc.id}.pdf`,
       storage_path: `files/${doc.id}.pdf`,
       file_type: "pdf",
@@ -134,6 +135,27 @@ describe("project chat document context", () => {
         ({ value }) => !("update" in value) && !("insert" in value),
       ),
     ).toBe(true);
+  });
+
+  it("keeps two attached editions of the same project file independently readable", async () => {
+    const { db, tables } = contextDatabase();
+    const old = "00000000-0000-4000-8000-000000000001";
+    tables.document_versions.push({ id: old, document_id: "project-doc", version_number: 1, filename: "old.pdf", file_type: "pdf", storage_path: "old", deleted_at: null });
+    const files = [
+      { filename: "old.pdf", document_id: "project-doc", version_id: old },
+      { filename: "current.pdf", document_id: "project-doc", version_id: "v1" },
+      { filename: "unavailable.pdf", document_id: "project-doc", version_id: "00000000-0000-4000-8000-000000000099" },
+    ];
+    const messages = [{ role: "user", content: "Compare the two versions", files }];
+    const ctx = await buildProjectDocContext("p1", "u1", db, messages);
+    const historic = Object.keys(ctx.docIndex).find(key => ctx.docIndex[key].version_id === old);
+    expect(historic).toBeDefined();
+    expect(ctx.docStore.get(historic!)).toMatchObject({ storage_path: "old", filename: "old.pdf" });
+    const prompt = JSON.stringify(buildMessages(messages, [], undefined, ctx.docIndex));
+    expect(prompt).toContain(`- ${historic}: old.pdf`);
+    expect(prompt).toContain("- doc-0: current.pdf");
+    expect(prompt).not.toContain("doc-0: unavailable.pdf");
+    expect(Object.values(ctx.docIndex)).toHaveLength(2);
   });
 
   it("avoids a separate attachment lookup when only project files are attached", async () => {

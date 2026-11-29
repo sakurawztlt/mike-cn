@@ -1,4 +1,4 @@
-import { loadVersionTextState, cachedTextForModel } from "../../../../lib/documentTextCache";
+import { loadVersionTextState } from "../../../../lib/documentTextCache";
 import {
   applyTrackedEditsToDocument,
   createDocumentVersion,
@@ -1145,7 +1145,8 @@ export async function getTurnReadIdentity(params: {
     };
   }
   if (documentId && db) {
-    const active = await loadActiveVersion(documentId, db);
+    const versionId = docIndex?.[docLabel]?.version_id;
+    const active = await loadActiveVersion(documentId, db, versionId);
     if (active?.storage_path) {
       return {
         // A reused version keeps its id but moves to a new file.
@@ -1158,6 +1159,7 @@ export async function getTurnReadIdentity(params: {
         storagePath: active.storage_path,
       };
     }
+    if (versionId) return null;
   }
 
   return {
@@ -1207,7 +1209,8 @@ export function clearTurnReadsForDocument(
 }
 
 // Lifetime is one turn's DocStore; retain only the latest read per label.
-const turnDocumentTexts = new WeakMap<DocStore, Map<string, { key: string; text: string }>>();
+type DocumentReadText = { text: string; scanNotice?: string | null };
+const turnDocumentTexts = new WeakMap<DocStore, Map<string, { key: string; source: DocumentReadText }>>();
 
 export async function readDocumentContent(
   docLabel: string,
@@ -1217,6 +1220,8 @@ export async function readDocumentContent(
   db?: Db,
   opts?: {
     emitEvents?: boolean;
+    /** Text search and quotation checks consume source wording, never tool diagnostics. */
+    sourceTextOnly?: boolean;
     readIdentity?: Awaited<ReturnType<typeof getTurnReadIdentity>>;
     supplyScannedPdf?: (source: {
       storagePath: string;
@@ -1232,16 +1237,15 @@ export async function readDocumentContent(
       `[read_document] MISS — docLabel "${docLabel}" not in docStore. Known labels:`,
       Array.from(docStore.keys()),
     );
-    return "Document not found.";
+    return opts?.sourceTextOnly ? "" : "Document not found.";
   }
   devLog(
     `[read_document] docInfo: filename="${docInfo.filename}", file_type="${docInfo.file_type}", storage_path="${docInfo.storage_path}"`,
   );
 
   const documentId = docIndex?.[docLabel]?.document_id;
-  const readIdentity =
-    opts?.readIdentity ??
-    await getTurnReadIdentity({ docLabel, docStore, docIndex, db });
+  const readIdentity = opts?.readIdentity !== undefined ? opts.readIdentity
+    : await getTurnReadIdentity({ docLabel, docStore, docIndex, db });
   const versionId =
     readIdentity?.versionId ?? docIndex?.[docLabel]?.version_id ?? null;
   const versionNumber =
@@ -1281,22 +1285,37 @@ export async function readDocumentContent(
       return docInfo.inline_text;
     }
 
+    if (db && documentId && versionId && !readIdentity) {
+      emitDocRead();
+      return opts?.sourceTextOnly ? "" : "Document could not be read.";
+    }
     const cached = turnDocumentTexts.get(docStore)?.get(docLabel);
-    const remember = (text: string) => {
+    const unreadable = opts?.sourceTextOnly ? "" : "Document could not be read.";
+    const present = async (source: DocumentReadText, storagePath: string, pdf?: { original: ArrayBuffer; pageCount: number }) => {
+      if (opts?.sourceTextOnly || !source.scanNotice) return source.text;
+      const scan = await opts?.supplyScannedPdf?.({ storagePath, ...(pdf && { pdf }) });
+      return [scan?.note, scan?.supplied ? null : source.scanNotice, source.text].filter(Boolean).join("\n\n");
+    };
+    const remember = (source: DocumentReadText) => {
       if (readIdentity) {
         const texts = turnDocumentTexts.get(docStore) ?? new Map();
-        texts.set(docLabel, { key: readIdentity.key, text });
+        texts.set(docLabel, { key: readIdentity.key, source });
         turnDocumentTexts.set(docStore, texts);
       }
-      return text;
+      return source;
     };
+    const storedSource = (text: string, scanned: number | null) => remember({
+      text,
+      scanNotice: scanned && docInfo.file_type.toLowerCase() === "pdf"
+        ? `[${scanned} page(s) have no native text layer. Verify any OCR match against the original.]` : null,
+    });
 
     // Search results are bound to a content revision, not just a mutable
     // version id. Recheck access before serving persisted text or any bytes.
     if (docInfo.search_source) {
       if (!db || !documentId || !versionId) {
         emitDocRead();
-        return "Document could not be read.";
+        return unreadable;
       }
       const actor = {
         userId: docInfo.search_source.userId, userEmail: docInfo.search_source.userEmail,
@@ -1310,41 +1329,31 @@ export async function readDocumentContent(
           ...actor, revision: docInfo.search_source.revision,
         });
         emitDocRead();
-        return current ? cached.text : "Document could not be read.";
+        return current ? await present(cached.source, docInfo.storage_path) : unreadable;
       }
       const stored = await readStoredDocumentText(db, actor);
       if (!stored || stored.revision !== docInfo.search_source.revision || stored.status !== "ready") {
         emitDocRead();
-        return "Document could not be read.";
+        return unreadable;
       }
       emitDocRead();
-      const scanned = stored.textless_page_count && docInfo.file_type.toLowerCase() === "pdf" && docInfo.storage_path
-        ? await opts?.supplyScannedPdf?.({ storagePath: docInfo.storage_path })
-        : undefined;
-      const notice = stored.textless_page_count && !scanned?.supplied
-        ? `[${stored.textless_page_count} page(s) have no native text layer. Verify any OCR match against the original.]`
-        : null;
-      return remember([scanned?.note, notice, stored.text].filter(Boolean).join("\n\n"));
+      return await present(storedSource(stored.text ?? "", stored.textless_page_count), docInfo.storage_path);
     }
 
     if (rasterDocumentContentType(docInfo.file_type)) {
       emitDocRead();
-      return "This file is a photo. The text-reading tool has no transcribed text for it.";
+      return opts?.sourceTextOnly ? "" : "This file is a photo. The text-reading tool has no transcribed text for it.";
     }
 
     if (readIdentity && cached?.key === readIdentity.key) {
       emitDocRead();
-      return cached.text;
+      return await present(cached.source, readIdentity.storagePath);
     }
     if (db && documentId && versionId) {
       const stored = await loadVersionTextState(db, documentId, versionId, readIdentity?.storagePath);
       if (stored?.text !== null && stored?.text !== undefined) {
-        const scan = stored.textlessPageCount && readIdentity?.storagePath
-          ? await opts?.supplyScannedPdf?.({ storagePath: readIdentity.storagePath })
-          : undefined;
-        const text = scan?.supplied ? stored.text : cachedTextForModel(stored);
         emitDocRead();
-        return remember([scan?.note, text].filter(Boolean).join("\n\n"));
+        return await present(storedSource(stored.text, stored.textlessPageCount), readIdentity?.storagePath ?? docInfo.storage_path);
       }
     }
 
@@ -1364,13 +1373,10 @@ export async function readDocumentContent(
           devLog(
             `[read_document] using current version path="${sourcePath}" (bytes=${raw.byteLength})`,
           );
-        } else {
-          devLog(
-            `[read_document] loadCurrentVersionBytes returned null for documentId="${documentId}", falling back to original storage_path`,
-          );
         }
       }
-      if (!raw) {
+      // A pinned edition that disappeared cannot be replaced by an older stored path.
+      if (!raw && !(documentId && db && versionId)) {
         raw = await downloadFileIfAvailable(docInfo.storage_path);
         if (raw) {
           devLog(
@@ -1383,7 +1389,7 @@ export async function readDocumentContent(
           `[read_document] FAILED to download any bytes for docLabel="${docLabel}" (tried path="${sourcePath}")`,
         );
         emitDocRead();
-        return "Document could not be read.";
+        return unreadable;
       }
       // Log the first 8 bytes so we can identify real file format regardless
       // of the declared file_type. Valid .docx starts with "PK\x03\x04"
@@ -1403,7 +1409,6 @@ export async function readDocumentContent(
       const source = raw;
       const readIsolated = (
         op:
-          | "pdfForModel"
           | "docxText"
           | "spreadsheet"
           | "presentation"
@@ -1411,18 +1416,9 @@ export async function readDocumentContent(
           | "rawText",
       ) => extract(op, source);
       if (fileType === "pdf") {
-        if (opts?.supplyScannedPdf) {
-          const view = await extract("pdfChatView", source);
-          const scan = view.notice
-            ? await opts.supplyScannedPdf({ storagePath: sourcePath, pdf: { original: source, pageCount: view.pageCount } })
-            : undefined;
-          text = [scan?.note, scan?.supplied ? null : view.notice, view.text].filter(Boolean).join("\n\n");
-        } else {
-          text = await readIsolated("pdfForModel");
-        }
-        devLog(
-          `[read_document] pdf extracted length=${text.length} for filename="${docInfo.filename}"`,
-        );
+        const view = await extract("pdfChatView", source);
+        emitDocRead();
+        return present(remember({ text: view.text, scanNotice: view.notice }), sourcePath, { original: source, pageCount: view.pageCount });
       } else if (fileType === "docx") {
         // Use the same flattening as the edit_document matcher so the
         // LLM sees exactly the characters it can anchor against.
@@ -1496,7 +1492,7 @@ export async function readDocumentContent(
         `[read_document] DONE filename="${docInfo.filename}" finalTextLength=${text.length} firstChars=${JSON.stringify(text.slice(0, 120))}`,
       );
       emitDocRead();
-      return remember(text);
+      return remember({ text }).text;
     });
   } catch (err) {
     devLog(
@@ -1513,6 +1509,7 @@ export async function readDocumentContent(
           version_number: versionNumber,
         })}\n\n`,
       );
+    if (opts?.sourceTextOnly) return "";
     if (err instanceof ExtractionBusyError) return "Document processing is busy. Try again shortly.";
     return err instanceof ExtractionLimitError
       ? "Document is too large to read."
@@ -1785,7 +1782,7 @@ export async function findInDocumentContent(params: {
     write,
     docIndex,
     db,
-    { emitEvents: false, readIdentity },
+    { emitEvents: false, sourceTextOnly: true, readIdentity },
   );
   if (!text || text === "Document could not be read.") {
     write(

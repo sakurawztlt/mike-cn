@@ -478,7 +478,7 @@ export function createCitation(
     );
   }
 
-  const docInfo = resolveDoc(citation.doc_id, docIndex);
+  const docInfo = resolveDoc(sourceLabel ?? citation.doc_id, docIndex);
   // A provider's document id cited without that source having been read in
   // this request has no text to verify against: it never becomes a citation.
   if (

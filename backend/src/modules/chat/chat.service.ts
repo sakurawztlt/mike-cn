@@ -44,6 +44,7 @@ export {
   parseOptionalModel,
   parseOptionalReasoning,
   buildProjectDocContext,
+  attachmentLabelResolver,
   buildMessages,
   loadUserMessageSentTimes,
   userMessageStamper,

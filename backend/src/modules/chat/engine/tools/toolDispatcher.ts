@@ -907,7 +907,8 @@ export async function runToolCalls(
         query: typeof args.query === "string" ? args.query : "",
         projectId: args.scope === "project" ? projectId : null,
         documentId: label ? docIndex?.[label]?.document_id : rawDocId,
-        versionId: typeof args.version_id === "string" ? args.version_id : null,
+        versionId: typeof args.version_id === "string" ? args.version_id
+          : args.scope === "document" && label ? docIndex?.[label]?.version_id ?? null : null,
         limit, offset,
       }).catch(internalFailure);
       if (!result.ok) {
@@ -1166,6 +1167,8 @@ export async function runToolCalls(
       const liveText = indexed ? undefined : docInfo?.inline_text;
       if (!docInfo || (!indexed && liveText === undefined)) {
         fail(`Document '${rawDocId}' not found in this chat's attachments.`);
+      } else if (docInfo.historical_attachment) {
+        fail("This is a historical attachment. Copy this version into a new document before reviewing it with a playbook.");
       } else if (!options.model) {
         fail("No model is selected for the review.");
       } else {
@@ -1992,11 +1995,12 @@ export async function runToolCalls(
       };
 
       if (
-        docInfo?.source_kind === "library_template" ||
+        docInfo?.historical_attachment || docInfo?.source_kind === "library_template" ||
         docInfo?.source_kind === "workflow_asset"
       ) {
-        const err =
-          "Templates and workflow assets cannot be edited directly. Call replicate_document with a new_filename, then edit the returned copy.";
+        const err = docInfo?.historical_attachment
+          ? "This is a historical attachment. Copy this version into a new document before editing it."
+          : "Templates and workflow assets cannot be edited directly. Call replicate_document with a new_filename, then edit the returned copy.";
         emitEditError(docInfo.filename, indexed?.document_id ?? "", err);
         toolResults.push({
           role: "tool",
@@ -2210,12 +2214,16 @@ export async function runToolCalls(
         );
       } else {
         try {
-          // Pull the active version once — every copy gets the
+          // Resolve the selected edition once — every copy gets the
           // same starting bytes (with any accepted tracked
           // changes rolled in), no point re-fetching per copy.
           const active = sourceIndexed
-            ? await loadActiveVersion(sourceIndexed.document_id, db)
+            ? await loadActiveVersion(sourceIndexed.document_id, db, sourceIndexed.version_id)
             : null;
+          if (sourceIndexed?.version_id && !active) {
+            fail("The selected source version is no longer available.");
+            continue;
+          }
           const sourcePath = active?.storage_path ?? sourceInfo.storage_path;
           const sourcePdfPath = active?.pdf_storage_path ?? null;
           const raw = await downloadFile(sourcePath);

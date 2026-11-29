@@ -8,6 +8,7 @@ import type { Db } from "../../../lib/supabase";
 import { listWorkspaceWorkflows } from "../../../lib/workflowWorkspace";
 import { teamOrgIdOf } from "../../../lib/personalOrgs";
 import { ensureDocAccess, sharedDocAccessKey } from "../../../lib/access";
+import { isUuid } from "../../../lib/uuid";
 import { attachActiveVersionPaths } from "../../../lib/documentVersions";
 import { selectAllByKey, selectInBatches } from "../../../lib/batchedQuery";
 import {
@@ -415,7 +416,7 @@ const MAX_REPLAYED_QUOTE_CHARS = 600;
  */
 export function priorCitationsBlock(
   stored: unknown,
-  slugByDocumentId: ReadonlyMap<string, string>,
+  resolveAttachment: ReturnType<typeof attachmentLabelResolver>,
 ): string | null {
   if (!Array.isArray(stored)) return null;
   const entries: { ref: number; doc_id: string; quotes: unknown[] }[] = [];
@@ -425,7 +426,7 @@ export function priorCitationsBlock(
     if (typeof citation.ref !== "number") continue;
     const slug =
       typeof citation.document_id === "string"
-        ? slugByDocumentId.get(citation.document_id)
+        ? resolveAttachment(citation.document_id, typeof citation.version_id === "string" ? citation.version_id : undefined)
         : undefined;
     if (!slug || !Array.isArray(citation.quotes)) continue;
     const quotes = (citation.quotes as Record<string, unknown>[]).flatMap(
@@ -489,19 +490,13 @@ export async function enrichWithPriorEvents(
   const content = lastRow?.content;
   if (!Array.isArray(content)) return messages;
 
-  const slugByDocumentId = new Map<string, string>();
-  for (const [slug, info] of Object.entries(docIndex)) {
-    if (info.document_id) slugByDocumentId.set(info.document_id, slug);
-  }
+  const resolveAttachment = attachmentLabelResolver(docIndex);
   const untrustedRef = (value: unknown) => {
     const text = typeof value === "string" ? value : String(value ?? "");
     return nonce ? spotlight(text, nonce) : `"${text}"`;
   };
-  const refFor = (documentId: unknown, filename: unknown) => {
-    const slug =
-      typeof documentId === "string"
-        ? slugByDocumentId.get(documentId)
-        : undefined;
+  const refFor = (documentId: unknown, filename: unknown, versionId?: unknown) => {
+    const slug = typeof documentId === "string" ? resolveAttachment(documentId, typeof versionId === "string" ? versionId : undefined) : undefined;
     const filenameRef = untrustedRef(filename);
     return slug ? `${slug} (${filenameRef})` : filenameRef;
   };
@@ -515,10 +510,10 @@ export async function enrichWithPriorEvents(
   let rejectedApprovalSeen = false;
   const documentLines = (ev: Record<string, unknown>): string[] | null => {
     if (ev?.type === "doc_created") {
-      return [`- generated_document → ${refFor(ev.document_id, ev.filename)}`];
+      return [`- generated_document → ${refFor(ev.document_id, ev.filename, ev.version_id)}`];
     }
     if (ev?.type === "doc_edited") {
-      return [`- edit_document → ${refFor(ev.document_id, ev.filename)}`];
+      return [`- edit_document → ${refFor(ev.document_id, ev.filename, ev.version_id)}`];
     }
     if (ev?.type !== "doc_replicated") return null;
     // The model needs to know what each copy resolved to so it
@@ -530,10 +525,11 @@ export async function enrichWithPriorEvents(
       ? (ev.copies as {
           new_filename?: unknown;
           document_id?: unknown;
+          version_id?: unknown;
         }[])
       : [];
     return copies.map((c) => {
-      const ref = refFor(c.document_id, c.new_filename);
+      const ref = refFor(c.document_id, c.new_filename, c.version_id);
       return srcLabel
         ? `- replicate_document → ${ref} (copy of ${srcLabel})`
         : `- replicate_document → ${ref}`;
@@ -565,7 +561,7 @@ export async function enrichWithPriorEvents(
       if (ev.filename === ACTIVE_WORD_DOCUMENT_LIVE_FILENAME) {
         lines.push("- read_active_document → live document text");
       } else {
-        lines.push(`- read_document → ${refFor(ev.document_id, ev.filename)}`);
+        lines.push(`- read_document → ${refFor(ev.document_id, ev.filename, ev.version_id)}`);
       }
     } else if (ev?.type === "workflow_applied") {
       lines.push(`- applied workflow: ${untrustedRef(ev.title)}`);
@@ -707,7 +703,7 @@ export async function enrichWithPriorEvents(
     );
   }
   const citations = recordForUser
-    ? priorCitationsBlock(lastRow?.citations, slugByDocumentId)
+    ? priorCitationsBlock(lastRow?.citations, resolveAttachment)
     : null;
   if (lines.length === 0 && !citations) return messages;
 
@@ -828,6 +824,19 @@ export function withDocumentList(
   return withoutList + documentListPrompt(docs, nonce);
 }
 
+/** Unversioned references use the base document handle. Explicit editions
+ * resolve only to the matching document/version pair, including in replay. */
+export function attachmentLabelResolver(index: DocIndex) {
+  const byDocument = new Map<string, string>();
+  const byVersion = new Map<string, string>();
+  for (const [label, info] of Object.entries(index)) {
+    if (!byDocument.has(info.document_id)) byDocument.set(info.document_id, label);
+    if (info.version_id) byVersion.set(`${info.document_id}:${info.version_id}`, label);
+  }
+  return (documentId: string | undefined, versionId?: string) => versionId
+    ? byVersion.get(`${documentId}:${versionId}`) : byDocument.get(documentId ?? "");
+}
+
 export function buildMessages(
   messages: ChatMessage[],
   docAvailability: {
@@ -866,12 +875,7 @@ export function buildMessages(
   // Map document_id (UUID) → current-turn doc_id slug, so when we
   // inline a user attachment we hand the model the same handle it
   // would use to call read_document / fetch_documents.
-  const slugByDocumentId = new Map<string, string>();
-  if (docIndex) {
-    for (const [slug, info] of Object.entries(docIndex)) {
-      if (info.document_id) slugByDocumentId.set(info.document_id, slug);
-    }
-  }
+  const resolveAttachment = attachmentLabelResolver(docIndex ?? {});
 
   const stamp = userMessageStamper(messages, time);
   for (const [index, msg] of messages.entries()) {
@@ -892,12 +896,12 @@ export function buildMessages(
     }
     if (msg.role === "user" && msg.files?.length) {
       const lines = msg.files.map((f) => {
-        const slug = f.document_id
-          ? slugByDocumentId.get(f.document_id)
-          : undefined;
+        const slug = resolveAttachment(f.document_id, f.version_id);
         // Filenames are user-controlled; spotlight them.
         const fname = spotlightFilename(f.filename, nonce);
-        return slug ? `- ${slug}: ${fname}` : `- ${fname}`;
+        if (!slug) return f.version_id && docIndex ? `- ${fname} (attached version unavailable)` : `- ${fname}`;
+        const version = docIndex?.[slug].version_number;
+        return `- ${slug}: ${fname}${f.version_id && version ? ` (v${version})` : ""}`;
       });
       content = `[The user attached the following document(s) to this message:\n${lines.join("\n")}]\n\n${content}`;
     }
@@ -1467,6 +1471,42 @@ export function buildStoppedAssistantMessage(
 // Document context builder (from message file attachments)
 // ---------------------------------------------------------------------------
 
+/** The base index contains only authorized documents. Match both IDs before
+ * exposing any historical version, and leave the current project handle intact. */
+async function addAttachmentVersions(db: Db, messages: ChatMessage[], index: DocIndex, store: DocStore) {
+  const current = new Map(Object.entries(index).map(([label, doc]) => [doc.document_id, { label, doc }]));
+  const requested = new Map<string, Set<string>>();
+  for (const message of messages) {
+    for (const file of message.files ?? []) {
+      const base = current.get(file.document_id ?? "");
+      if (!base || !file.version_id || base.doc.version_id === file.version_id || !isUuid(file.version_id)) continue;
+      const versions = requested.get(base.doc.document_id) ?? new Set<string>();
+      versions.add(file.version_id);
+      requested.set(base.doc.document_id, versions);
+    }
+  }
+  const ids = [...requested.values()].flatMap(versions => [...versions]);
+  type Edition = {
+    id: string; document_id: string; version_number: number; filename: string | null;
+    file_type: string | null; storage_path: string | null;
+  };
+  const rows = await selectInBatches<Edition>(
+    "chat attachment versions", ids, (batch) => db.from("document_versions")
+      .select("id,document_id,version_number,filename,file_type,storage_path").in("id", batch).is("deleted_at", null),
+  );
+  for (const row of rows) {
+    const base = current.get(row.document_id);
+    if (!base || !row.storage_path || !requested.get(row.document_id)?.has(row.id)) continue;
+    const handle = `version-${row.id}`;
+    const filename = row.filename || base.doc.filename;
+    index[handle] = { document_id: row.document_id, version_id: row.id, version_number: row.version_number, filename };
+    store.set(handle, {
+      filename, file_type: row.file_type ?? "", storage_path: row.storage_path,
+      source_kind: store.get(base.label)?.source_kind, historical_attachment: true,
+    });
+  }
+}
+
 export async function buildDocContext(
   messages: ChatMessage[],
   userId: string,
@@ -1615,6 +1655,7 @@ export async function buildDocContext(
     }
   }
 
+  await addAttachmentVersions(db, messages, docIndex, docStore);
   devLog(
     "[buildDocContext] available docs:",
     Object.entries(docIndex).map(([label, info]) => ({
@@ -1704,6 +1745,7 @@ export async function buildProjectDocContext(
   const projectDocumentIds = new Set(
     Object.values(docIndex).map((document) => document.document_id),
   );
+  await addAttachmentVersions(db, messages, docIndex, docStore);
   const attachmentMessages = messages.map((message) => ({
     ...message,
     files: message.files?.filter(

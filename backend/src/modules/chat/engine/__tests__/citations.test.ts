@@ -323,6 +323,13 @@ describe("createCitation", () => {
         },
     };
 
+    it("opens a filename citation at the same version that was read", () => {
+        const index = { prior: { filename: "Old.docx", document_id: "contract", version_id: "v1", version_number: 1 } };
+        const store: DocStore = new Map([["prior", { filename: "Old.docx", file_type: "docx", storage_path: "old" }]]);
+        const [entry] = parseCitations('<CITATIONS>[{"ref":1,"doc_id":"Old.docx","page":1,"quote":"price"}]</CITATIONS>');
+        expect(createCitation(entry, index, undefined, store)).toMatchObject({ document_id: "contract", version_id: "v1", document: { version_number: 1 } });
+    });
+
     it("builds a document citation payload from the doc index", () => {
         const [parsed] = parseCitations(
             citationsBlock('[{"ref": 1, "doc_id": "doc-1", "page": 4, "quote": "q"}]'),

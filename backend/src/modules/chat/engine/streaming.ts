@@ -1376,7 +1376,7 @@ export async function runLLMStream(params: {
         const label = labelFor(docId);
         pending = label
           ? readDocumentContent(label, docStore, () => {}, docIndex, db, {
-              emitEvents: false,
+              emitEvents: false, sourceTextOnly: true,
             })
           : Promise.resolve("");
         sourceTextByDocId.set(docId, pending);

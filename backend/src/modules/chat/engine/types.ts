@@ -22,6 +22,8 @@ export type DocStore = Map<
      * the model when it chooses to read them.
      */
     inline_text?: string;
+    /** An explicitly attached historical edition. Its bytes may be read or copied, never edited in place. */
+    historical_attachment?: boolean;
     /** Search handles pin the source revision and reauthorize every subsequent read. */
     search_source?: { revision: string; userId: string; userEmail?: string | null };
     /**

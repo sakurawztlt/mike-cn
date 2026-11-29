@@ -17,6 +17,7 @@ import { resolveRequestTimeZone } from "../../lib/userTime";
 import type { McpToolEvent } from "@mike/contracts";
 import {
     buildProjectDocContext,
+    attachmentLabelResolver,
     buildMessages,
     buildUserPersonalisationPrompt,
     buildWorkflowStore,
@@ -472,27 +473,17 @@ export async function prepareProjectChatStream(
             filename: info.filename,
             folder_path: folderPaths.get(doc_id),
         }));
-        const documentsById = new Map(
-            Object.entries(docIndex).map(([slug, document]) => [
-                document.document_id,
-                { slug, filename: document.filename },
-            ] as const),
-        );
+        const resolveAttachment = attachmentLabelResolver(docIndex);
         // Generate the nonce before adding request metadata or prior events so
         // every document filename is fenced wherever it enters the prompt.
         const nonce = generateSpotlightNonce(chatId);
         const documentPromptRef = (
             documentId: string,
             requestFilename: string,
+            versionId?: string,
         ) => {
-            const document = documentsById.get(documentId);
-            return {
-                slug: document?.slug,
-                filename: spotlightFilename(
-                    document?.filename ?? requestFilename,
-                    nonce,
-                ),
-            };
+            const slug = resolveAttachment(documentId, versionId);
+            return { slug, filename: spotlightFilename(slug ? docIndex[slug].filename : requestFilename, nonce) };
         };
 
         const historyMessages = replaysReasoning(selectedModel)
@@ -532,13 +523,16 @@ export async function prepareProjectChatStream(
         // the broader project doc list.
         let systemPromptExtra = PROJECT_SYSTEM_PROMPT_EXTRA;
         if (attached_documents?.length) {
-            const lines = attached_documents.map((d) => {
-                const document = documentPromptRef(d.document_id, d.filename);
-                return document.slug
-                    ? `- ${document.slug}: ${document.filename}`
-                    : `- ${document.filename}`;
+            const lastFiles = messages.at(-1)?.files ?? [];
+            const lines = attached_documents.flatMap(d => {
+                const files = lastFiles.filter(f => f.document_id === d.document_id);
+                return (files.length ? files : [{ ...d, version_id: undefined }]).map(f => {
+                    const document = documentPromptRef(d.document_id, f.filename, f.version_id);
+                    if (document.slug) return `- ${document.slug}: ${document.filename}`;
+                    return `- ${document.filename}${f.version_id ? " (attached version unavailable)" : ""}`;
+                });
             });
-            systemPromptExtra += `\n\nUSER-ATTACHED DOCUMENTS FOR THIS TURN:\nThe user has attached the following document(s) directly to their latest message. Treat these as the primary focus of the request unless their message clearly says otherwise.\n${lines.join("\n")}`;
+            systemPromptExtra += `\n\nUSER-ATTACHED DOCUMENTS FOR THIS TURN:\nThe user has attached the following document(s) directly to their latest message. Treat these as the primary focus of the request unless their message clearly says otherwise.\n${[...new Set(lines)].join("\n")}`;
         }
 
         const {
@@ -565,7 +559,7 @@ export async function prepareProjectChatStream(
             messagesForLLM,
             docAvailability,
             systemPromptExtra,
-            undefined,
+            docIndex,
             legalResearchUs,
             nonce,
             "append",

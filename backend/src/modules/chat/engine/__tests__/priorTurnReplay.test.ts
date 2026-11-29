@@ -11,6 +11,7 @@ import {
     buildMessages,
     enrichWithPriorEvents,
     priorCitationsBlock,
+    attachmentLabelResolver,
 } from "../contextBuilders";
 import {
     buildSystemPrompt,
@@ -22,10 +23,10 @@ import { disownsReplayedToolRecord } from "../../../../lib/llm/models";
 import type { ChatMessage } from "../types";
 import { buildWordChatSystemPrompt } from "../wordPrompt";
 
-const slugs = new Map([
-    ["document-1", "doc-0"],
-    ["document-2", "doc-1"],
-]);
+const slugs = attachmentLabelResolver({
+    "doc-0": { document_id: "document-1", filename: "one.docx", version_id: "current" },
+    "doc-1": { document_id: "document-2", filename: "two.docx", version_id: "current-two" },
+});
 
 function dbWith(row: Record<string, unknown>) {
     const query: Record<string, unknown> = {};
@@ -56,6 +57,11 @@ const stored = [
 ];
 
 describe("priorCitationsBlock", () => {
+    it("does not replay an old quote as evidence from a newer edition", () => {
+        expect(priorCitationsBlock([{ ...stored[0], version_id: "withdrawn" }], slugs)).toBeNull();
+        expect(priorCitationsBlock([{ ...stored[0], version_id: "current-two" }], slugs)).toContain("doc-1");
+    });
+
     it("rebuilds the block under the handles the documents have now", () => {
         const block = priorCitationsBlock(stored, slugs)!;
         expect(block.startsWith("<CITATIONS>\n")).toBe(true);
