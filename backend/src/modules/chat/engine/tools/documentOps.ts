@@ -90,6 +90,7 @@ export async function generateDocx(
       WidthType,
       BorderStyle,
       TextRun,
+      ExternalHyperlink,
       AlignmentType,
       LevelFormat,
       LevelSuffix,
@@ -99,6 +100,27 @@ export async function generateDocx(
 
     const FONT = "Times New Roman";
     const SIZE = 22; // 11pt in half-points
+
+    // Word does not auto-link text written directly into its document XML.
+    // Preserve the printed text, including punctuation outside a pasted URL.
+    function linkedRuns(text: string, bold = false) {
+      const style = { font: FONT, size: SIZE, bold };
+      const runs: Array<InstanceType<typeof TextRun> | InstanceType<typeof ExternalHyperlink>> = [];
+      let end = 0;
+      for (const match of text.matchAll(/https?:\/\/[^\s<>"“”‘’《》【】（），。；：！？、]+/giu)) {
+        let url = match[0].replace(/[.,;:!?']+$/u, "");
+        for (const [open, close] of [["(", ")"], ["[", "]"]]) {
+          let excess = url.split(close).length - url.split(open).length;
+          while (excess-- > 0 && url.endsWith(close)) url = url.slice(0, -1);
+        }
+        if (!URL.canParse(url)) continue;
+        if (match.index > end) runs.push(new TextRun({ ...style, text: text.slice(end, match.index) }));
+        runs.push(new ExternalHyperlink({ link: url, children: [new TextRun({ ...style, text: url, style: "Hyperlink" })] }));
+        end = match.index + url.length;
+      }
+      if (end < text.length || !runs.length) runs.push(new TextRun({ ...style, text: text.slice(end) }));
+      return runs;
+    }
 
     type DocChild = InstanceType<typeof Paragraph> | InstanceType<typeof Table>;
     const children: DocChild[] = [];
@@ -374,14 +396,7 @@ export async function generateDocx(
                   shading: { fill: "F2F2F2" },
                   children: [
                     new Paragraph({
-                      children: [
-                        new TextRun({
-                          text: h,
-                          bold: true,
-                          font: FONT,
-                          size: SIZE,
-                        }),
-                      ],
+                      children: linkedRuns(h, true),
                       alignment: AlignmentType.LEFT,
                     }),
                   ],
@@ -402,13 +417,7 @@ export async function generateDocx(
                     borders: cellBorder,
                     children: [
                       new Paragraph({
-                        children: [
-                          new TextRun({
-                            text: cell,
-                            font: FONT,
-                            size: SIZE,
-                          }),
-                        ],
+                        children: linkedRuns(cell),
                       }),
                     ],
                   }),
@@ -465,13 +474,7 @@ export async function generateDocx(
                   : legalNumbering(inferredLevel),
               bullet: bulletMatch ? { level: 0 } : undefined,
               spacing: { after: 120 },
-              children: [
-                new TextRun({
-                  text,
-                  font: FONT,
-                  size: SIZE,
-                }),
-              ],
+              children: linkedRuns(text),
             }),
           );
         }

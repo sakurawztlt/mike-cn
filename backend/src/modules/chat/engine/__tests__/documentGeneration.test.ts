@@ -44,7 +44,7 @@ function fakeDb() {
 async function generatedXml(options: {
   sections: unknown[];
   numberSections?: boolean;
-}): Promise<{ documentXml: string; numberingXml: string }> {
+}): Promise<{ documentXml: string; numberingXml: string; relationships: string }> {
   let bytes: ArrayBuffer | undefined;
   uploadFileMock.mockImplementationOnce(
     async (_key: string, uploaded: ArrayBuffer) => {
@@ -67,7 +67,7 @@ async function generatedXml(options: {
   const archive = await JSZip.loadAsync(bytes!);
   const documentXml = await archive.file("word/document.xml")!.async("string");
   const numberingXml = await archive.file("word/numbering.xml")!.async("string");
-  return { documentXml, numberingXml };
+  return { documentXml, numberingXml, relationships: await archive.file("word/_rels/document.xml.rels")!.async("string") };
 }
 
 function paragraphContaining(xml: string, text: string): string {
@@ -80,6 +80,18 @@ function paragraphContaining(xml: string, text: string): string {
 
 beforeEach(() => {
   uploadFileMock.mockReset();
+});
+
+it("embeds usable source links in prose and table cells while retaining the surrounding wording", async () => {
+  const court = "https://www.court.gov.cn/fabu/xiangqing/364641.html";
+  const law = "https://flk.npc.gov.cn/detail?id=fixture&view=full";
+  const { documentXml, relationships } = await generatedXml({ sections: [{
+    heading: "出处", content: `原文（${court}）。参见附件。`, table: { headers: ["法条"], rows: [[`${law}。`]] },
+  }] });
+  expect(documentXml.match(/<w:hyperlink\b/g)).toHaveLength(2);
+  expect(relationships).toContain(`Target="${court}"`);
+  expect(relationships).toContain(`Target="${law.replace("&", "&amp;")}"`);
+  expect(documentXml).toContain("）。参见附件。");
 });
 
 describe("generateDocx numbering", () => {
