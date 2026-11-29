@@ -7,7 +7,7 @@ FROM node:22-slim AS app
 # (scripts/migrate.sh needs psql).
 RUN apt-get update \
   && apt-get install -y --no-install-recommends libreoffice util-linux postgresql-client ca-certificates \
-    poppler-utils tesseract-ocr tesseract-ocr-chi-sim tesseract-ocr-eng \
+    poppler-utils fonts-noto-cjk tesseract-ocr tesseract-ocr-chi-sim tesseract-ocr-eng \
   && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
