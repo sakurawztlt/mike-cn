@@ -95,6 +95,7 @@ export type ChinaLegalSearchHit = {
 } & (
   | {
       kind: "legislation";
+      related_decisions?: { source_id: string; title: string; url: string; effective_at: string | null }[];
       effective_at: string | null;
       snapshot_status: string;
       as_of_status?: string;

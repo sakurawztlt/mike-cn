@@ -117,3 +117,13 @@ test("a question retrieves a passage from the indexed holding and a failed reche
   assert.equal(cachedCaseText(db, "1", item.url), body);
   db.close();
 });
+
+
+test('a decision on several laws indexes their printed titles without rewriting their provisions',async()=>{
+  const db=new DatabaseSync(':memory:');db.exec(schema);
+  const item={bbbs:'123',title:'关于修改多部法律的决定',flxz:'修改、废止的决定',gbrq:'2026-11-06',sxrq:'2026-11-07',sxx:null};
+  const text='一、对《甲法》作出修改\n二、对《乙法》作出修改';
+  await syncNpcLaws(db,[item],'2026-09-30','2026-11-29',async()=>({history:[],hash:'hash123',articles:[{number:'preamble',label:'',text}]}));
+  assert.deepEqual(db.prepare('SELECT law_title FROM npc_decision_mentions ORDER BY rowid').all().map(r=>r.law_title),['甲法','乙法']);
+  assert.equal(db.prepare('SELECT text FROM articles').get().text,text);db.close();
+});

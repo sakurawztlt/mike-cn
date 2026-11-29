@@ -302,5 +302,13 @@ export async function syncNpcLaws(
     setStatus.run(status, checkedAt, id);
     save.run(key, metadata, id, work.hash, checkedAt);
   }
+  // Index exact book-title references. A mention is a lead to read the decision,
+  // not a machine determination that every article or the entire law was repealed.
+  db.exec(`CREATE TABLE IF NOT EXISTS npc_decision_mentions(law_title TEXT NOT NULL,decision_id TEXT NOT NULL,PRIMARY KEY(law_title,decision_id)); DELETE FROM npc_decision_mentions`);
+  const mention=db.prepare('INSERT OR IGNORE INTO npc_decision_mentions VALUES (?,?)');
+  const decisions=db.prepare(`SELECT l.id,l.title,a.text FROM laws l JOIN articles a ON a.law_id=l.id WHERE l.id>='npc:' AND l.id<'npc;' AND l.level='修改、废止的决定' AND l.status<>'corrected'`);
+  for(const row of decisions.iterate()){
+    for(const match of (row.title+'\n'+row.text).matchAll(/《([^《》\r\n]{1,200})》/gu)) mention.run(match[1].trim().normalize('NFKC'),row.id);
+  }
   return { added, checked: entries.length, failures: errors };
 }

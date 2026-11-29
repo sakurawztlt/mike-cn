@@ -83,6 +83,16 @@ describe("China legal sources", () => {
     expect(await readChinaLegalSource({ url: bare })).toMatchObject({ reference: { effective_at: "2021-03-01" } });
   });
 
+  it("shows a later official decision mentioning the law only once it was published", () => {
+    const db=fixture.db!;
+    db.exec("CREATE TABLE npc_decision_mentions(law_title TEXT,decision_id TEXT); INSERT INTO npc_decision_mentions VALUES ('中华人民共和国公司法','npc:notice'); INSERT INTO laws (id,work_id,title,level,released_at,effective_at,status,source_url) VALUES ('npc:notice','notice','修改有关法律的决定','修改、废止的决定','2026-11-06','2026-11-07','unknown','https://flk.npc.gov.cn/detail?id=notice')");
+    const query={kind:"law",law:"公司法",article:"第47条"};
+    const before=searchChinaLegalSources({...query,as_of:"2026-11-05"});
+    const after=searchChinaLegalSources({...query,as_of:"2026-11-06"});
+    expect(JSON.stringify(before)).not.toContain('npc:notice');expect(JSON.stringify(after)).toContain('cn-legal:law:npc:notice');
+    db.exec("DELETE FROM laws WHERE id='npc:notice';DROP TABLE npc_decision_mentions");
+  });
+
   it("shows historical candidates, their successor date and the requested article", () => {
     const result = searchChinaLegalSources({ law: "《公司法》", article: "第47条", as_of: "2020-01-02" });
     expect(result).toMatchObject({ hits: [

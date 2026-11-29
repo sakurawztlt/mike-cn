@@ -185,6 +185,7 @@ function ResultDetails({ hit }: { hit: ChinaLegalSearchHit }) {
     return (
         <>
             <span className="block break-words text-sm text-muted-foreground tabular-nums">{metadata}</span>
+            {!!hit.related_decisions?.length && <span className="block font-medium text-foreground">{t("Later NPC decisions mention this law. Check the affected provisions.")}</span>}
             {hit.text_excerpt && <span className="line-clamp-2 break-words text-sm text-foreground">{hit.text_excerpt}</span>}
         </>
     );
@@ -242,6 +243,7 @@ function LegalDocument({ hit, onBack }: { hit: ChinaLegalSearchHit; onBack: () =
                     </a>
                 )}
             </div>
+            {hit.kind === "legislation" && !!hit.related_decisions?.length && <aside className="my-2 space-y-1 text-sm"><p>{t("Later NPC decisions mention this law. Check the affected provisions.")}</p>{hit.related_decisions.map(d=><a className="block underline underline-offset-2" key={d.source_id} href={d.url} target="_blank" rel="noopener noreferrer">{d.title}{d.effective_at && ` · ${d.effective_at}`}</a>)}</aside>}
             <CaseView document={state.document ?? placeholder} activeQuote={activeQuote}
                 isLoading={!state.document && !state.failed}
                 error={state.failed ? t("The text is temporarily unavailable. Try again or open the official source.") : null}

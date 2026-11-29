@@ -114,6 +114,13 @@ function lawSourceUrl(law: LawLink): string {
   return url.href;
 }
 
+export function relatedNpcDecisions(db: DatabaseSync, law: LawVersion, asOf?: string) {
+  if (law.level === "修改、废止的决定" || !db.prepare("SELECT 1 FROM sqlite_master WHERE name='npc_decision_mentions' AND type='table'").get()) return {};
+  const rows = db.prepare(`SELECT d.* FROM npc_decision_mentions m JOIN laws d ON d.id=m.decision_id
+    WHERE m.law_title=? AND d.released_at>? AND d.released_at<=? ORDER BY d.released_at DESC,d.id`).all(law.title.normalize("NFKC"),law.released_at??law.effective_at??"",asOf??"9999-12-31") as unknown as LawVersion[];
+  return rows.length ? { related_decisions: rows.map(row=>({source_id:`${CHINA_LEGAL_ID_PREFIX}law:${row.id}`,title:row.title,url:lawSourceUrl(row),effective_at:row.effective_at})) } : {};
+}
+
 export function chinaLawCitation(law: LawVersion, asOf?: string, snapshot?: string | null, npcChecked?: string | null) {
   return {
     source_id: `${CHINA_LEGAL_ID_PREFIX}law:${law.id}`,
@@ -127,7 +134,9 @@ export function chinaLawCitation(law: LawVersion, asOf?: string, snapshot?: stri
     effective_at: law.effective_at,
     repealed_at: law.repealed_at,
     next_version_effective_at: law.next_effective_at,
-    snapshot_status: STATUS_LABELS[law.status] ?? STATUS_LABELS.unknown,
+    snapshot_status: (law.id.startsWith("npc:") || (!!npcChecked && npcChecked===law.source_checked_at))
+      ? ({current:"人大目录标为有效",pending_effective:"人大目录标为尚未施行",amended:"人大目录标为已修改",repealed:"人大目录标为已废止"} as Record<string,string>)[law.status] ?? STATUS_LABELS[law.status] ?? STATUS_LABELS.unknown
+      : STATUS_LABELS[law.status] ?? STATUS_LABELS.unknown,
     ...(asOf && { as_of: asOf, as_of_status: timeStatus(law, asOf, snapshot ?? null, npcChecked) }),
   };
 }
@@ -216,7 +225,7 @@ function searchLawBody(db: DatabaseSync, terms: string[]) {
     FROM ${table} JOIN laws l ON l.id = a.law_id WHERE ${predicates.join(" AND ")}
     ORDER BY l.status = 'current' DESC, ${indexed.length ? "article_search.rank," : ""} l.effective_at DESC LIMIT 12`)
     .all(...(indexed.length ? [ftsQuery] : []), ...literals) as unknown as (LawVersion & Article)[];
-  return rows.map((row) => ({ ...chinaLawCitation(row), article: row.number_display, text_excerpt: formatChinaLawArticle(row).slice(0, 180) }));
+  return rows.map((row) => ({ ...chinaLawCitation(row), ...relatedNpcDecisions(db,row), article: row.number_display, text_excerpt: formatChinaLawArticle(row).slice(0, 180) }));
 }
 
 export function searchChinaLegalLibrary(db: DatabaseSync, args: {
@@ -244,6 +253,7 @@ export function searchChinaLegalLibrary(db: DatabaseSync, args: {
     const article = args.article ? findChinaLawArticle(db, law.id, args.article) : undefined;
     return {
       ...chinaLawCitation(law, args.asOf, coverage.law_snapshot, coverage.npc_checked_at),
+      ...relatedNpcDecisions(db,law,args.asOf),
       ...(args.article && { article_found: !!article }),
       ...(article && { article: article.number_display, text_excerpt: formatChinaLawArticle(article).slice(0, 180) }),
     };

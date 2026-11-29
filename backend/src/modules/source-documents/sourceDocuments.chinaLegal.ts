@@ -3,6 +3,7 @@ import {
   CHINA_LEGAL_ID_PREFIX,
   chinaCaseCitation,
   chinaLawCitation,
+  relatedNpcDecisions,
   chinaLegalCoverage,
   findChinaLawArticle,
   formatChinaLawArticle,
@@ -82,12 +83,13 @@ export async function readChinaLegalDocument(
     if (!item) return { ok: false, error: "这个法规版本在本地库中没有可读取的正文。" };
     const { law, articles } = item;
     const coverage = chinaLegalCoverage(db);
-    const reference = { ...chinaLawCitation(law), ...coverage };
+    const reference = { ...chinaLawCitation(law,undefined,coverage.law_snapshot,coverage.npc_checked_at), ...relatedNpcDecisions(db,law), ...coverage };
     const article = options.article ? findChinaLawArticle(db, law.id, options.article) : undefined;
     if (options.article && !article) return { ok: false, error: "该版本中未找到指定条文。", reference };
     const text = articles.map(formatChinaLawArticle).join("\n\n");
     const metadata = [
       { label: "版本状态", value: reference.snapshot_status },
+      ...(reference.related_decisions??[]).map(d=>({label:"提及本法的后续决定（须核对适用条款）",value:d.title})),
       ...(law.document_number ? [{ label: "文号", value: law.document_number }] : []),
       ...(law.issuing_body ? [{ label: "制定机关", value: law.issuing_body }] : []),
       ...(law.effective_at ? [{ label: "施行日期", value: law.effective_at }] : []),
