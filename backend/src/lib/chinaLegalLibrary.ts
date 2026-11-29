@@ -73,7 +73,7 @@ function versionEnd(law: LawVersion) {
   return dates.sort()[0] ?? null;
 }
 
-function timeStatus(law: LawVersion, asOf: string, snapshot: string | null) {
+function timeStatus(law: LawVersion, asOf: string, snapshot: string | null, npcChecked?: string | null) {
   if (law.effective_at && law.effective_at > asOf) return "当日尚未施行";
   const end = versionEnd(law);
   if (end && end <= asOf) return "当日已废止或已有后续版本施行";
@@ -81,7 +81,7 @@ function timeStatus(law: LawVersion, asOf: string, snapshot: string | null) {
       (law.status === "repealed" && !law.repealed_at) || (law.status === "amended" && !end)) {
     return "当日效力待核验";
   }
-  const editionChecked = (law.id.startsWith("moj:") || law.id.startsWith("npc:")) ? law.source_checked_at?.slice(0, 10) : snapshot;
+  const editionChecked = (law.id.startsWith("moj:") || law.id.startsWith("npc:") || (!!npcChecked && npcChecked === law.source_checked_at)) ? law.source_checked_at?.slice(0, 10) : snapshot;
   if (!editionChecked || asOf > editionChecked) return "目标日期超出已核验范围，须核对该日效力";
   return "当日版本候选，仍须核对过渡规定";
 }
@@ -114,7 +114,7 @@ function lawSourceUrl(law: LawLink): string {
   return url.href;
 }
 
-export function chinaLawCitation(law: LawVersion, asOf?: string, snapshot?: string | null) {
+export function chinaLawCitation(law: LawVersion, asOf?: string, snapshot?: string | null, npcChecked?: string | null) {
   return {
     source_id: `${CHINA_LEGAL_ID_PREFIX}law:${law.id}`,
     kind: "legislation" as const,
@@ -128,7 +128,7 @@ export function chinaLawCitation(law: LawVersion, asOf?: string, snapshot?: stri
     repealed_at: law.repealed_at,
     next_version_effective_at: law.next_effective_at,
     snapshot_status: STATUS_LABELS[law.status] ?? STATUS_LABELS.unknown,
-    ...(asOf && { as_of: asOf, as_of_status: timeStatus(law, asOf, snapshot ?? null) }),
+    ...(asOf && { as_of: asOf, as_of_status: timeStatus(law, asOf, snapshot ?? null, npcChecked) }),
   };
 }
 
@@ -243,7 +243,7 @@ export function searchChinaLegalLibrary(db: DatabaseSync, args: {
   const lawHits = laws.map((law) => {
     const article = args.article ? findChinaLawArticle(db, law.id, args.article) : undefined;
     return {
-      ...chinaLawCitation(law, args.asOf, coverage.law_snapshot),
+      ...chinaLawCitation(law, args.asOf, coverage.law_snapshot, coverage.npc_checked_at),
       ...(args.article && { article_found: !!article }),
       ...(article && { article: article.number_display, text_excerpt: formatChinaLawArticle(article).slice(0, 180) }),
     };

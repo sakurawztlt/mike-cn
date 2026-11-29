@@ -92,7 +92,9 @@ export async function readChinaLegalDocument(
       ...(law.issuing_body ? [{ label: "制定机关", value: law.issuing_body }] : []),
       ...(law.effective_at ? [{ label: "施行日期", value: law.effective_at }] : []),
       ...(law.repealed_at ? [{ label: "废止日期", value: law.repealed_at }] : []),
-      ...(coverage.law_snapshot ? [{ label: "法规快照", value: coverage.law_snapshot }] : []),
+      ...(law.id.startsWith("npc:") && law.source_checked_at ? [{ label: "人大目录核查", value: law.source_checked_at.slice(0,10) }] :
+          law.id.startsWith("moj:") && law.source_checked_at ? [{ label:"司法部核查",value:law.source_checked_at.slice(0,10) }] :
+          coverage.law_snapshot ? [{ label:"法规快照",value:coverage.law_snapshot }] : []),
     ];
     const title = law.effective_at ? `${law.title}（${law.effective_at}版）` : law.title;
     return {
