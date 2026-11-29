@@ -82,12 +82,40 @@ function timeStatus(law: LawVersion, asOf: string, snapshot: string | null) {
   return "当日版本候选，仍须核对过渡规定";
 }
 
+/** The NPC public reader needs both the edition ID and the law title to load its document. */
+function npcDetailUrl(value: string): URL | undefined {
+  if (!value.startsWith("https://flk.npc.gov.cn/detail?")) return undefined;
+  const url = new URL(value);
+  return url.searchParams.get("id") ? url : undefined;
+}
+
+type LawLink = Pick<LawVersion, "id" | "title" | "effective_at" | "source_url">;
+
+// The snapshot's consolidated 2024 Criminal Law and its 2021 edition share an NPC link.
+// The State Taxation Administration publishes the complete text incorporating Amendment XII.
+const criminalLaw2024 = {
+  id: "flk-criminal-law-1997",
+  inheritedUrl: "https://flk.npc.gov.cn/detail?id=ff808181796a636a0179822a19640c92",
+  url: "https://fgk.chinatax.gov.cn/zcfgk/c100009/c5212248/content.html",
+};
+
+function lawSourceUrl(law: LawLink): string {
+  if (law.id === criminalLaw2024.id && law.effective_at === "2024-03-01" && law.source_url === criminalLaw2024.inheritedUrl) {
+    return criminalLaw2024.url;
+  }
+  const url = npcDetailUrl(law.source_url);
+  if (!url || url.searchParams.get("title")) return law.source_url;
+  // Use the same public URL form as the NPC directory's own links.
+  url.search = new URLSearchParams([["title", law.title], ...url.searchParams]).toString();
+  return url.href;
+}
+
 export function chinaLawCitation(law: LawVersion, asOf?: string, snapshot?: string | null) {
   return {
     source_id: `${CHINA_LEGAL_ID_PREFIX}law:${law.id}`,
     kind: "legislation" as const,
     title: law.title,
-    url: law.source_url,
+    url: lawSourceUrl(law),
     level: law.level,
     issuing_body: law.issuing_body,
     document_number: law.document_number,
@@ -241,7 +269,17 @@ export function loadChinaCase(db: DatabaseSync, id: string) {
 
 /** A URL can only resolve to the exact published item already in our index. */
 export function chinaLegalIdForUrl(db: DatabaseSync, url: string) {
-  const law = db.prepare("SELECT id FROM laws WHERE source_url = ?").get(url);
+  const detail = npcDetailUrl(url);
+  const title = detail?.searchParams.get("title");
+  detail?.searchParams.delete("title");
+  const candidates = db.prepare(`SELECT id, title, effective_at, source_url FROM laws
+    WHERE source_url IN (?, ?) OR id = ?`).all(url, detail?.href ?? url,
+      url === criminalLaw2024.url ? criminalLaw2024.id : null) as unknown as LawLink[];
+  const law = candidates.find((row) => {
+    const published = lawSourceUrl(row);
+    if (published === url) return true;
+    return detail && npcDetailUrl(published) && detail.href === row.source_url && (!title || title === row.title);
+  });
   if (law) return `${CHINA_LEGAL_ID_PREFIX}law:${law.id}`;
   const item = db.prepare("SELECT id FROM cases WHERE url = ?").get(url);
   return item ? `${CHINA_LEGAL_ID_PREFIX}case:${item.id}` : undefined;

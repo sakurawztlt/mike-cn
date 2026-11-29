@@ -97,7 +97,7 @@ export async function readChinaLegalDocument(
     return {
       ok: true, reference: { ...reference, ...(article && { article: article.number_display }) },
       selectedText: article ? formatChinaLawArticle(article) : text,
-      source: buildSource(documentId, title, "legislation", law.source_url, metadata, text),
+      source: buildSource(documentId, title, "legislation", reference.url, metadata, text),
     };
   }
 

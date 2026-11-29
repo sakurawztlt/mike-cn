@@ -54,6 +54,35 @@ beforeEach(() => {
 afterAll(() => fixture.db?.close());
 
 describe("China legal sources", () => {
+  it("opens an indexed NPC edition by its titled public link and its legacy URL", async () => {
+    const title = "中华人民共和国公司法";
+    const bare = "https://flk.npc.gov.cn/detail?id=old";
+    const link = new URL("https://flk.npc.gov.cn/detail");
+    link.searchParams.set("title", title);
+    link.searchParams.set("id", "old");
+    expect(searchChinaLegalSources({ law: "公司法", article: "第47条", as_of: "2024-06-30" })).toMatchObject({
+      hits: expect.arrayContaining([expect.objectContaining({ source_id: oldId, url: link.href })]),
+    });
+    for (const url of [bare, link.href]) {
+      expect(await readChinaLegalSource({ url })).toMatchObject({ ok: true, reference: { source_id: oldId, url: link.href } });
+    }
+    link.searchParams.set("title", "其他法规");
+    expect((await readChinaLegalSource({ url: link.href })).ok).toBe(false);
+  });
+
+  it("keeps the 2021 and consolidated 2024 Criminal Law sources distinct in both directions", async () => {
+    const db = fixture.db!;
+    const bare = "https://flk.npc.gov.cn/detail?id=ff808181796a636a0179822a19640c92";
+    const revised = "https://fgk.chinatax.gov.cn/zcfgk/c100009/c5212248/content.html";
+    for (const [id, date] of [["flk-criminal-law-1997", "2024-03-01"], ["prior-criminal", "2021-03-01"]]) {
+      db.prepare("INSERT INTO laws (id, work_id, title, effective_at, status, source_url) VALUES (?, 'criminal', '中华人民共和国刑法', ?, 'current', ?)").run(id, date, bare);
+      db.prepare("INSERT INTO articles VALUES (?, '165', '第一百六十五条', '示例正文', 1)").run(id);
+    }
+    expect(await readChinaLegalSource({ source_id: "cn-legal:law:flk-criminal-law-1997" })).toMatchObject({ reference: { url: revised } });
+    expect(await readChinaLegalSource({ url: revised })).toMatchObject({ reference: { effective_at: "2024-03-01" } });
+    expect(await readChinaLegalSource({ url: bare })).toMatchObject({ reference: { effective_at: "2021-03-01" } });
+  });
+
   it("shows historical candidates, their successor date and the requested article", () => {
     const result = searchChinaLegalSources({ law: "《公司法》", article: "第47条", as_of: "2020-01-02" });
     expect(result).toMatchObject({ hits: [
@@ -103,7 +132,7 @@ describe("China legal sources", () => {
     const panel = await getSourceDocument({} as Db, { userId: "u", documentId: oldId });
     expect(panel).toMatchObject({ ok: true, document: {
       provider: "china_legal", quote_verification: "exact", type: "legislation",
-      actions: [{ type: "link", url: "https://flk.npc.gov.cn/detail?id=old" }],
+      actions: [{ type: "link", url: `https://flk.npc.gov.cn/detail?title=${encodeURIComponent("中华人民共和国公司法")}&id=old` }],
       subdocuments: [expect.objectContaining({ text: "第四十七条　历史版本测试正文。" })],
     } });
     expect((await readChinaLegalSource({ source_id: oldId, article: "48" })).ok).toBe(false);
