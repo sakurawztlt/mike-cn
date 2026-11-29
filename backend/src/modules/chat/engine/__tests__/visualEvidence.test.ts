@@ -43,6 +43,7 @@ describe("chat photo reads", () => {
     expect(JSON.stringify(write.mock.calls)).toContain("doc_read");
     expect(JSON.stringify(write.mock.calls)).not.toContain(photoBytes.toString("base64"));
     expect(JSON.stringify(result.toolResults)).not.toContain("private/source.png");
+    expect(JSON.stringify(result.toolResults)).toContain("copy/search spelling");
     expect((await run(read, photoStore, state)).result.toolMedia).toBeUndefined();
     expect(storage.openFileStream).toHaveBeenCalledOnce();
   });

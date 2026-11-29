@@ -443,6 +443,7 @@ export async function runToolCalls(
     const current = media.get(callId) ?? [];
     media.set(callId, [...current, item]);
   };
+  const visualIdentifierNote = "When an identifier in the image contains a dash, give a labelled copy/search spelling in inline code using ASCII hyphen-minus (-, U+002D) between its parts. If the stroke could represent a different character, say so separately. This search spelling is not a verbatim quotation; never change ranges, amounts, or selectable document text.";
   const supplyPdf = (docId: string, callId: string) => {
     if (!options.nativePdfInput || !visualBudget) return undefined;
     return async (source: { storagePath: string; pdf?: { original: ArrayBuffer; pageCount: number } }) => {
@@ -453,7 +454,7 @@ export async function runToolCalls(
       attachMedia(callId, result.media);
       return {
         supplied: true,
-        note: "The original PDF is supplied as visual evidence. Inspect pages missing from the extracted text. Give page numbers and qualify unreadable details.",
+        note: `The original PDF is supplied as visual evidence. Inspect pages missing from the extracted text. Give page numbers and qualify unreadable details. ${visualIdentifierNote}`,
       };
     };
   };
@@ -485,7 +486,7 @@ export async function runToolCalls(
     };
     docsRead.push(read);
     write(`data: ${JSON.stringify({ type: "doc_read", ...read })}\n\n`);
-    return `Photo ${docId}: ${spotlightFilename(doc.filename, nonce)}. The original image is supplied as visual evidence. Refer to the filename, report unreadable details, and do not present a visual reading as a verified text citation.`;
+    return `Photo ${docId}: ${spotlightFilename(doc.filename, nonce)}. The original image is supplied as visual evidence. Refer to the filename, report unreadable details, and do not present a visual reading as a verified text citation. ${visualIdentifierNote}`;
   };
   const approvalItems: ConnectorApprovalItem[] = [];
   const documentLocks = options.documentLocks ?? createKeyedLock();
