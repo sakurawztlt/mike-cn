@@ -6,7 +6,7 @@ import type {
     ProjectEvidenceDirectory,
     ProjectEvidenceItem,
 } from "@mike/contracts";
-import { PillButtonUI, TextButtonUI } from "@mike/ui";
+import { TextButtonUI } from "@mike/ui";
 import { useUiText } from "@/app/i18n/uiLanguage";
 import {
     changeEvidence,
@@ -17,6 +17,7 @@ import {
     EvidenceDialog,
     type EvidenceTarget,
 } from "@/app/components/projects/EvidenceDialog";
+import { EvidenceFilePicker } from "@/app/components/projects/EvidenceFilePicker";
 import { useProjectWorkspace } from "@/app/components/projects/ProjectWorkspace";
 import { DocumentContent } from "@/app/components/shared/DocumentContent";
 import { resolveDocumentViewType } from "@/app/lib/documentViewType";
@@ -40,7 +41,7 @@ function EvidenceDirectory({ id }: { id: string }) {
     const [data, setData] = useState<ProjectEvidenceDirectory | null>(null);
     const [revision, setRevision] = useState(0);
     const [error, setError] = useState("");
-    const [source, setSource] = useState("");
+    const [filed, setFiled] = useState<{ id: string; number: number } | null>(null);
     const [target, setTarget] = useState<EvidenceTarget | null>(null);
     const [remove, setRemove] = useState<ProjectEvidenceItem | null>(null);
     const [removing, setRemoving] = useState(false);
@@ -157,52 +158,7 @@ function EvidenceDirectory({ id }: { id: string }) {
                 <>
                     <div className="mb-4 flex flex-wrap items-center gap-3">
                         {data.can_edit && documents.length > 0 && (
-                            <>
-                                <label className="text-sm">
-                                    {t("Project file")}{" "}
-                                    <select
-                                        className="max-w-56 rounded border border-input bg-background p-1.5"
-                                        value={source}
-                                        onChange={(e) =>
-                                            setSource(e.target.value)
-                                        }
-                                    >
-                                        <option value="">
-                                            {t("Select a document")}
-                                        </option>
-                                        {documents.map((d) => (
-                                            <option key={d.id} value={d.id}>
-                                                {d.filename}
-                                            </option>
-                                        ))}
-                                    </select>
-                                </label>
-                                <PillButtonUI
-                                    tone="black"
-                                    disabled={!source}
-                                    onClick={() => {
-                                        const d = documents.find(
-                                            (f) => f.id === source,
-                                        );
-                                        if (d)
-                                            setTarget({
-                                                kind: "file",
-                                                file: {
-                                                    document_id: d.id,
-                                                    filename: d.filename,
-                                                    version_id:
-                                                        d.current_version_id ??
-                                                        undefined,
-                                                    version_number:
-                                                        d.active_version_number ??
-                                                        undefined,
-                                                },
-                                            });
-                                    }}
-                                >
-                                    {t("File evidence")}
-                                </PillButtonUI>
-                            </>
+                            <EvidenceFilePicker documents={documents} items={data.items} onOpen={setTarget} />
                         )}
                         {data.items.length > 0 && (
                             <>
@@ -223,10 +179,13 @@ function EvidenceDirectory({ id }: { id: string }) {
                             </>
                         )}
                     </div>
+                    {filed && data.items.some((e) => e.id === filed.id) && (
+                        <p role="status" className="mb-3 text-sm"><Link className="underline" href={`${base}?item=${filed.id}`}>{t("Filed as evidence {0}", filed.number)}</Link></p>
+                    )}
                     {data.items.length === 0 ? (
                         <p>
                             {t(
-                                "Choose a project file or use “File in this project” beside a chat attachment.",
+                                data.can_edit ? "Choose a project file or use “File in this project” beside a chat attachment." : "No evidence has been filed yet.",
                             )}
                         </p>
                     ) : (
@@ -300,11 +259,13 @@ function EvidenceDirectory({ id }: { id: string }) {
                     }
                     projectId={id}
                     target={target}
+                    onDirectoryLoaded={setData}
                     onClose={() => setTarget(null)}
                     onSaved={(r) => {
                         setTarget(null);
                         setRevision((n) => n + 1);
                         if (r.existing) router.push(`${base}?item=${r.id}`);
+                        else if (target.kind === "file") setFiled(r);
                     }}
                 />
             )}

@@ -8,9 +8,10 @@ import {
     useProjectWorkspace,
 } from "./ProjectWorkspace";
 
+const route = vi.hoisted(() => ({segments: [] as string[]}));
 vi.mock("next/navigation", () => ({
     useRouter: () => ({ push: vi.fn() }),
-    useSelectedLayoutSegments: () => [],
+    useSelectedLayoutSegments: () => route.segments,
 }));
 
 vi.mock("@/app/lib/mikeApi", () => ({
@@ -106,6 +107,17 @@ describe("ProjectWorkspaceProvider", () => {
         expect(
             await screen.findByRole("button", { name: "Upload" }),
         ).toBeEnabled();
+    });
+
+    it("loads the case file list on a direct evidence link without mounting the documents toolbar", async () => {
+        route.segments = ["evidence"];
+        try {
+            function Files() { return <p>{useProjectWorkspace().project?.documents?.[0]?.filename}</p>; }
+            vi.mocked(getProject).mockResolvedValueOnce({id: "case-2", documents: [{filename: "Annex.pdf"}]} as never);
+            render(<ProjectWorkspaceProvider projectId="case-2"><Files /></ProjectWorkspaceProvider>);
+            expect(await screen.findByText("Annex.pdf")).toBeVisible();
+            expect(screen.queryByRole("button", {name: "Upload"})).not.toBeInTheDocument();
+        } finally { route.segments = []; }
     });
 
     it("keeps one project object while the memory poll reports no change", async () => {

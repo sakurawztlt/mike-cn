@@ -216,6 +216,7 @@ export function ProjectWorkspaceProvider({
     const segments = useSelectedLayoutSegments();
     const activeSection = activeSectionFromSegments(segments);
     const showShell = shouldShowWorkspaceShell(segments);
+    const needsProject = showShell || segments[0] === "evidence";
     const router = useRouter();
     const { user } = useAuth();
     const projectChatsPromiseRef = useRef<Promise<Chat[]> | null>(null);
@@ -256,7 +257,7 @@ export function ProjectWorkspaceProvider({
     }, [projectId, router]);
 
     useEffect(() => {
-        if (!showShell) {
+        if (!needsProject) {
             setProjectLoading(false);
             return;
         }
@@ -287,7 +288,7 @@ export function ProjectWorkspaceProvider({
         return () => {
             cancelled = true;
         };
-    }, [projectId, showShell, projectReloadToken]);
+    }, [projectId, needsProject, projectReloadToken]);
 
     const search = searchBySection[activeSection];
     const setSearch = useCallback(
