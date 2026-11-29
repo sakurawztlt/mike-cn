@@ -137,6 +137,15 @@ describe("project chat document context", () => {
     ).toBe(true);
   });
 
+  it("exposes an independently readable historical evidence pin in a fresh project conversation", async () => {
+    const {db,tables}=contextDatabase();
+    const old="00000000-0000-4000-8000-000000000001";
+    tables.document_versions.push({id:old,document_id:"project-doc",storage_path:"files/old.pdf",filename:"old.pdf",file_type:"pdf",version_number:1,deleted_at:null});
+    const ctx=await buildProjectDocContext("p1","u1",db,[],undefined,[{document_id:"project-doc",version_id:old}]);
+    expect(ctx.docStore.get(`version-${old}`)?.storage_path).toBe("files/old.pdf");
+    expect(ctx.docIndex[`version-${old}`]?.version_id).toBe(old);
+  });
+
   it("keeps two attached editions of the same project file independently readable", async () => {
     const { db, tables } = contextDatabase();
     const old = "00000000-0000-4000-8000-000000000001";

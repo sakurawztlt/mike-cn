@@ -82,6 +82,12 @@ beforeEach(() => {
   uploadFileMock.mockReset();
 });
 
+it("keeps a labelled team evidence link clickable without printing its Markdown syntax", async () => {
+  const url="https://example.org/projects/test/evidence?item=receipt";
+  const {documentXml,relationships}=await generatedXml({sections:[{content:`See [证据1原件](${url}) for the amount.`}]});
+  expect(relationships).toContain(url);expect(documentXml).toContain("证据1原件");expect(documentXml).not.toContain("[证据1原件]");
+});
+
 it("embeds usable source links in prose and table cells while retaining the surrounding wording", async () => {
   const court = "https://www.court.gov.cn/fabu/xiangqing/364641.html";
   const law = "https://flk.npc.gov.cn/detail?id=fixture&view=full";

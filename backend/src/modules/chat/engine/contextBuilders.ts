@@ -1473,17 +1473,16 @@ export function buildStoppedAssistantMessage(
 
 /** The base index contains only authorized documents. Match both IDs before
  * exposing any historical version, and leave the current project handle intact. */
-async function addAttachmentVersions(db: Db, messages: ChatMessage[], index: DocIndex, store: DocStore) {
+type EditionPin = { document_id?: string | null; version_id?: string | null };
+async function addAttachmentVersions(db: Db, files: EditionPin[], index: DocIndex, store: DocStore) {
   const current = new Map(Object.entries(index).map(([label, doc]) => [doc.document_id, { label, doc }]));
   const requested = new Map<string, Set<string>>();
-  for (const message of messages) {
-    for (const file of message.files ?? []) {
-      const base = current.get(file.document_id ?? "");
-      if (!base || !file.version_id || base.doc.version_id === file.version_id || !isUuid(file.version_id)) continue;
-      const versions = requested.get(base.doc.document_id) ?? new Set<string>();
-      versions.add(file.version_id);
-      requested.set(base.doc.document_id, versions);
-    }
+  for (const file of files) {
+    const base = current.get(file.document_id ?? "");
+    if (!base || !file.version_id || base.doc.version_id === file.version_id || !isUuid(file.version_id)) continue;
+    const versions = requested.get(base.doc.document_id) ?? new Set<string>();
+    versions.add(file.version_id);
+    requested.set(base.doc.document_id, versions);
   }
   const ids = [...requested.values()].flatMap(versions => [...versions]);
   type Edition = {
@@ -1655,7 +1654,7 @@ export async function buildDocContext(
     }
   }
 
-  await addAttachmentVersions(db, messages, docIndex, docStore);
+  await addAttachmentVersions(db, messages.flatMap(message=>message.files??[]), docIndex, docStore);
   devLog(
     "[buildDocContext] available docs:",
     Object.entries(docIndex).map(([label, info]) => ({
@@ -1674,6 +1673,7 @@ export async function buildProjectDocContext(
   db: Db,
   messages: ChatMessage[] = [],
   userEmail?: string | null,
+  filedEditions: EditionPin[] = [],
 ): Promise<{
   docIndex: DocIndex;
   docStore: DocStore;
@@ -1745,7 +1745,7 @@ export async function buildProjectDocContext(
   const projectDocumentIds = new Set(
     Object.values(docIndex).map((document) => document.document_id),
   );
-  await addAttachmentVersions(db, messages, docIndex, docStore);
+  await addAttachmentVersions(db, [...messages.flatMap(message=>message.files??[]), ...filedEditions], docIndex, docStore);
   const attachmentMessages = messages.map((message) => ({
     ...message,
     files: message.files?.filter(

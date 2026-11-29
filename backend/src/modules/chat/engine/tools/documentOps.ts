@@ -107,16 +107,19 @@ export async function generateDocx(
       const style = { font: FONT, size: SIZE, bold };
       const runs: Array<InstanceType<typeof TextRun> | InstanceType<typeof ExternalHyperlink>> = [];
       let end = 0;
-      for (const match of text.matchAll(/https?:\/\/[^\s<>"“”‘’《》【】（），。；：！？、]+/giu)) {
-        let url = match[0].replace(/[.,;:!?']+$/u, "");
-        for (const [open, close] of [["(", ")"], ["[", "]"]]) {
-          let excess = url.split(close).length - url.split(open).length;
-          while (excess-- > 0 && url.endsWith(close)) url = url.slice(0, -1);
+      const links = /\[([^\]\n]+)\]\((https?:\/\/(?:[^\s()<>"“”]|\([^()\s]*\))+)\)|(https?:\/\/[^\s<>"“”‘’《》【】（），。；：！？、]+)/giu;
+      for (const match of text.matchAll(links)) {
+        let url = match[2] ?? match[3].replace(/[.,;:!?']+$/u, "");
+        if (!match[2]) {
+          for (const [open, close] of [["(", ")"], ["[", "]"]]) {
+            let excess = url.split(close).length - url.split(open).length;
+            while (excess-- > 0 && url.endsWith(close)) url = url.slice(0, -1);
+          }
         }
         if (!URL.canParse(url)) continue;
         if (match.index > end) runs.push(new TextRun({ ...style, text: text.slice(end, match.index) }));
-        runs.push(new ExternalHyperlink({ link: url, children: [new TextRun({ ...style, text: url, style: "Hyperlink" })] }));
-        end = match.index + url.length;
+        runs.push(new ExternalHyperlink({ link: url, children: [new TextRun({ ...style, text: match[1] ?? url, style: "Hyperlink" })] }));
+        end = match.index + (match[2] ? match[0].length : url.length);
       }
       if (end < text.length || !runs.length) runs.push(new TextRun({ ...style, text: text.slice(end) }));
       return runs;
