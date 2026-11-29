@@ -4,6 +4,7 @@
 // deliberate — routes shadow each other, so keep new routes below the
 // specific paths they must not capture.
 
+import { z } from "zod";
 import { Router, type Response } from "express";
 import { requireAuth, requireMfaIfEnrolled } from "../../middleware/auth";
 import { asyncRoute, routerErrorHandler } from "../../middleware/asyncRoute";
@@ -22,6 +23,7 @@ import {
 import { parseProjectSort } from "../../lib/sort";
 import { parseProjectScope } from "./projects.overview";
 import {
+  listProjectEvidence, fileProjectEvidence, updateProjectEvidence, exportEvidenceWord,
   getProjectsOverview,
   getProjectSummaries,
   searchProjectDirectory,
@@ -51,6 +53,119 @@ import {
 } from "./projects.service";
 
 export const projectsRouter = Router();
+
+const evidenceNotes = z.object({
+  purpose: z.string().trim().max(3000),
+  locator: z.string().trim().max(200),
+  missing: z.string().trim().max(3000),
+});
+const filing = evidenceNotes.extend({
+  document_id: z.uuid(),
+  version_id: z.uuid().nullable(),
+});
+function evidenceActor(res: Response, projectId: string) {
+  return {
+    projectId,
+    userId: res.locals.userId as string,
+    userEmail: res.locals.userEmail as string | undefined,
+  };
+}
+projectsRouter.get(
+  "/:projectId/evidence",
+  requireAuth,
+  asyncRoute(async (req, res) => {
+    const result = await listProjectEvidence(
+      createServerSupabase(),
+      evidenceActor(res, req.params.projectId),
+    );
+    if (!result.ok)
+      return void res.status(result.status).json({ detail: result.detail });
+    res.json(result.value);
+  }),
+);
+projectsRouter.post(
+  "/:projectId/evidence",
+  requireAuth,
+  asyncRoute(async (req, res) => {
+    const parsed = filing.safeParse(req.body);
+    if (!parsed.success)
+      return void res.status(422).json({ detail: "Invalid evidence fields." });
+    const { document_id, version_id, ...notes } = parsed.data;
+    const result = await fileProjectEvidence(
+      createServerSupabase(),
+      evidenceActor(res, req.params.projectId),
+      document_id,
+      version_id,
+      notes,
+    );
+    if (!result.ok)
+      return void res.status(result.status).json({ detail: result.detail });
+    res.json(result.value);
+  }),
+);
+for (const method of ["patch", "delete"] as const) {
+  projectsRouter[method](
+    "/:projectId/evidence/:id",
+    requireAuth,
+    asyncRoute(async (req, res) => {
+      const parsed = (
+        method === "patch"
+          ? evidenceNotes.extend({ revision: z.iso.datetime({ offset: true }) })
+          : z.object({ revision: z.iso.datetime({ offset: true }) })
+      ).safeParse(req.body);
+      if (!parsed.success || !z.uuid().safeParse(req.params.id).success)
+        return void res
+          .status(422)
+          .json({ detail: "Invalid evidence fields." });
+      const notes =
+        method === "patch" ? evidenceNotes.parse(parsed.data) : null;
+      const result = await updateProjectEvidence(
+        createServerSupabase(),
+        evidenceActor(res, req.params.projectId),
+        req.params.id,
+        parsed.data.revision,
+        notes,
+      );
+      if (!result.ok)
+        return void res.status(result.status).json({ detail: result.detail });
+      res.json(result.value);
+    }),
+  );
+}
+projectsRouter.get(
+  "/:projectId/evidence/export",
+  requireAuth,
+  requireMfaIfEnrolled,
+  asyncRoute(async (req, res) => {
+    if (req.query.audience !== "team" && req.query.audience !== "client")
+      return void res
+        .status(422)
+        .json({ detail: "Select the team or client edition." });
+    const result = await listProjectEvidence(
+      createServerSupabase(),
+      evidenceActor(res, req.params.projectId),
+    );
+    if (!result.ok)
+      return void res.status(result.status).json({ detail: result.detail });
+    const team = req.query.audience === "team";
+    const file = await exportEvidenceWord(
+      req.params.projectId,
+      result.value.items,
+      team,
+    );
+    const name = team ? "证据目录（团队版）.docx" : "证据目录（对外版）.docx";
+    res.setHeader("Cache-Control", "private, no-store");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="evidence.docx"; filename*=UTF-8''${encodeURIComponent(name)}`,
+    );
+    res
+      .type(
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      )
+      .send(file);
+  }),
+);
 
 // GET /projects
 // Pass ?include=documents to also receive each project's documents in the

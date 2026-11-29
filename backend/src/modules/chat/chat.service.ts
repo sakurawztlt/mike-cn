@@ -59,6 +59,7 @@ export {
   writeApprovedConnectorFrames,
   generateSpotlightNonce,
   spotlightFilename,
+  spotlight,
   createSubagentRunStore,
   purgeExpiredSubagentRuns,
   type AskInputsResponseRequest,

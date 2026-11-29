@@ -49,7 +49,7 @@ const {
 
 function makeQuery(table: string) {
     const result = {
-        data: { id: "chat-1", title: null, project_id: "p1" },
+        data: table === "project_evidence" ? [] : { id: "chat-1", title: null, project_id: "p1" },
         error: null,
     };
     const q: Record<string, unknown> = {};

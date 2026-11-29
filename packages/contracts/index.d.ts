@@ -802,3 +802,11 @@ export interface AuditActorPage {
   users: AuditActor[];
   nextOffset: number | null;
 }
+
+export type ProjectEvidenceNotes = { purpose: string; locator: string; missing: string };
+export type ProjectEvidenceItem = ProjectEvidenceNotes & {
+  id: string; number: number; filename: string; file_type: string | null;
+  document_id: string | null; version_id: string | null; version_number: number | null;
+  updated_at: string; availability: 'available' | 'changed' | 'missing';
+};
+export type ProjectEvidenceDirectory = { items: ProjectEvidenceItem[]; can_edit: boolean };
