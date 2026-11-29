@@ -38,7 +38,8 @@ beforeAll(() => {
     INSERT INTO articles VALUES
       ('company-old', '47', '第四十七条', '历史版本测试正文。', 1),
       ('company-current', '47', '第四十七条', '现行版本测试正文含注册资本。', 1),
-      ('company-current', '48', '第四十八条', '这是下一条。', 2);
+      ('company-current', '48', '第四十八条', '这是下一条。', 2),
+      ('company-current', '48-1', '第四十八条之一', '附加条文测试。', 3);
     INSERT INTO article_search(article_search) VALUES ('rebuild');
     INSERT INTO cases VALUES ('331181', '指导案例167号：买卖合同纠纷案', '2021-11-11', '${caseUrl}');
   `);
@@ -66,6 +67,27 @@ describe("China legal sources", () => {
     }] });
     expect(searchChinaLegalSources({ law: "公司法", as_of: "2024-02-30" })).toHaveProperty("error");
   });
+
+  it.each(["公司法 第47条", "《公司法》第四十七条", "《公司法》 第 ４７ 条"])(
+    "resolves a complete formal reference pasted into the search field: %s", async (query) => {
+      const result = searchChinaLegalSources({ kind: "law", query });
+      expect(result).toMatchObject({ hits: [expect.objectContaining({ source_id: currentId, article_found: true, article: "第四十七条" }), expect.anything()] });
+      // With a date the website sends the search field in the `law` field as well.
+      expect(searchChinaLegalSources({ kind: "law", query, law: query, as_of: "2024-06-30" })).toMatchObject({
+        hits: [expect.objectContaining({ source_id: oldId, article: "第四十七条" }), expect.anything()],
+      });
+    },
+  );
+
+  it.each(["第48条之一", "第四十八条之1", "第 ４８ 条 之 一", "48-1"])(
+    "resolves the same inserted article in the search and reading tools: %s", async (article) => {
+      expect(searchChinaLegalSources({ law: "公司法", article })).toMatchObject({ hits: [
+        expect.objectContaining({ source_id: currentId, article: "第四十八条之一" }),
+        expect.objectContaining({ source_id: oldId, article_found: false }),
+      ] });
+      expect(await readChinaLegalSource({ source_id: currentId, article })).toMatchObject({ selectedText: "第四十八条之一　附加条文测试。" });
+    },
+  );
 
   it("finds text outside law titles, including a short Chinese word", () => {
     for (const query of ["注册资本", "资本"]) {

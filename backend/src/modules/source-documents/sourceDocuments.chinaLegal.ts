@@ -9,6 +9,7 @@ import {
   loadChinaCase,
   loadChinaLaw,
   searchChinaLegalLibrary,
+  splitLawArticle,
 } from "../../lib/chinaLegalLibrary";
 import type { ExternalSource, SourceDocument } from "../../lib/sourceDocuments";
 import { readPublicHtmlArticle, readWebPage } from "../../lib/webSearch/pageReader";
@@ -20,14 +21,17 @@ function inputText(value: unknown) {
 
 export function searchChinaLegalSources(args: Record<string, unknown>) {
   const query = inputText(args.query);
-  const law = inputText(args.law);
-  const article = inputText(args.article);
+  const requestedLaw = inputText(args.law);
+  const requestedArticle = inputText(args.article);
   const asOf = inputText(args.as_of);
-  const kind = args.kind ?? (law ? "law" : "all");
-  if ((!query && !law) || query.length > 300 || law.length > 200 || article.length > 40 ||
+  const kind = args.kind ?? (requestedLaw ? "law" : "all");
+  if ((!query && !requestedLaw) || query.length > 300 || requestedLaw.length > 200 || requestedArticle.length > 40 ||
       (kind !== "law" && kind !== "case" && kind !== "all")) {
     return { error: "请输入简短的检索词或法规名。" };
   }
+  const reference = kind === "case" ? null : splitLawArticle(requestedLaw || query);
+  const law = reference?.law ?? requestedLaw;
+  const article = requestedArticle || reference?.article || "";
   if (kind === "case" && !query) return { error: "请输入案例标题关键词或指导性案例编号。" };
   if ((article || asOf) && !law) return { error: "按条号或时点检索时，请同时提供法规名称。" };
   if (asOf) {

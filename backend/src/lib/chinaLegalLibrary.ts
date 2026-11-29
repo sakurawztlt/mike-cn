@@ -131,12 +131,47 @@ function findLawVersions(db: DatabaseSync, name: string, partial = false) {
     .all(name) as unknown as LawVersion[];
 }
 
+// Article designations are formal identifiers. Only a complete designation at the
+// end of a law reference is split; ordinary title and full-text queries stay intact.
+const formalArticle = /第([0-9零〇一二两三四五六七八九十百千]+)条(?:之([0-9零〇一二两三四五六七八九十百千]+))?$/u;
+
+export function splitLawArticle(reference: string) {
+  const compact = reference.normalize("NFKC").replace(/\s+/gu, "");
+  const match = formalArticle.exec(compact);
+  return match && match.index > 0 ? { law: normalizedName(compact.slice(0, match.index)), article: match[0] } : null;
+}
+
+// Index both spellings independently so mixed identifiers retain the exact
+// inserted article. Converting just Arabic components avoids guessing the
+// meaning of malformed Chinese numerals or accidentally matching the base article.
+function chineseArticleNumeral(value: string) {
+  if (!/^\d+$/u.test(value)) return value;
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 1 || n > 9999) return value;
+  const digits = "零一二三四五六七八九";
+  let result = "";
+  let zero = false;
+  for (const [pos, ch] of [...String(n)].reverse().entries()) {
+    if (ch === "0") {
+      if (result) zero = true;
+    } else {
+      result = digits[Number(ch)] + ["", "十", "百", "千"][pos] + (zero ? "零" : "") + result;
+      zero = false;
+    }
+  }
+  return result.replace(/^一十/u, "十");
+}
+
 export function findChinaLawArticle(db: DatabaseSync, id: string, article: string) {
-  const number = article.normalize("NFKC").trim().replace(/^第(\d+)条(?:之(\d+))?$/, (_, main, part) =>
-    part ? `${main}-${part}` : main);
+  const number = article.normalize("NFKC").replace(/\s+/gu, "");
+  const match = formalArticle.exec(number);
+  const display = match?.index === 0
+    ? `第${chineseArticleNumeral(match[1])}条${match[2] ? "之" + chineseArticleNumeral(match[2]) : ""}` : number;
+  const key = match?.index === 0 && /^\d+$/.test(match[1]) && (!match[2] || /^\d+$/.test(match[2]))
+    ? [match[1], ...(match[2] ? [match[2]] : [])].map(Number).join("-") : number;
   return db.prepare(`SELECT number, number_display, text FROM articles
-    WHERE law_id = ? AND (number = ? OR number_display = ?) ORDER BY position LIMIT 1`)
-    .get(id, number, number) as unknown as Article | undefined;
+    WHERE law_id = ? AND (number = ? OR number_display IN (?, ?)) ORDER BY position LIMIT 1`)
+    .get(id, key, number, display) as unknown as Article | undefined;
 }
 
 function searchLawBody(db: DatabaseSync, terms: string[]) {
