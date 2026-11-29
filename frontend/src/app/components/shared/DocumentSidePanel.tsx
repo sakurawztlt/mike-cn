@@ -293,6 +293,7 @@ export function DocumentSidePanel({
         selectedVersion?.textless_page_count === undefined
             ? doc.textless_page_count
             : selectedVersion.textless_page_count,
+        tUi,
     );
     const selectedVersionNumber =
         selectedVersion?.version_number ?? doc.active_version_number ?? null;

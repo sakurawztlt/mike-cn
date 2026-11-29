@@ -2308,5 +2308,9 @@
   "Project workspace views": "项目工作区视图",
   "Project files": "案卷文件",
   "Document preview": "原文预览",
-  "Side chat": "并行对话"
+  "Side chat": "并行对话",
+  "This is a scanned PDF.": "这是一份扫描 PDF。",
+  "This PDF includes scanned pages ({0}).": "这份 PDF 中有 {0} 页为扫描页。",
+  "This PDF includes scanned pages ({0}/{1}).": "这份 PDF 的 {1} 页中有 {0} 页为扫描页。",
+  "{0} Models that support PDF input can read the original. Text search may miss words.": "{0}支持 PDF 输入的模型可以读取原件，文字检索可能有遗漏。"
 }

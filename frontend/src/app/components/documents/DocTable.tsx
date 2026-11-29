@@ -2860,6 +2860,7 @@ export function DocTable({
                                                                 warning={textLayerWarning(
                                                                     doc.page_count,
                                                                     doc.textless_page_count,
+                                                                    tUi,
                                                                 )}
                                                             />
                                                         )}
@@ -4797,6 +4798,7 @@ export function DocTable({
                                                                                 warning={textLayerWarning(
                                                                                     doc.page_count,
                                                                                     doc.textless_page_count,
+                                                                                    tUi,
                                                                                 )}
                                                                             />
                                                                         )}
