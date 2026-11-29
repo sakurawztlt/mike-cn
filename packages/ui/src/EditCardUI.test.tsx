@@ -1,9 +1,19 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { UiCopyProvider } from "./UiCopyProvider";
 import { EditCardUI } from "./EditCardUI";
 
 describe("EditCardUI", () => {
+    it("uses the host language for tracked change actions and their resolved states", () => {
+        const translations: Record<string, string> = { "Edit actions": "修订操作", Accept: "接受", Rejected: "已拒绝" };
+        const translate = (text: string) => translations[text] ?? text;
+        render(<UiCopyProvider translate={translate}><EditCardUI status="rejected" onAccept={vi.fn()} onReject={vi.fn()} /></UiCopyProvider>);
+        expect(screen.getByRole("group", { name: "修订操作" })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "接受" })).toBeDisabled();
+        expect(screen.getByRole("button", { name: "已拒绝" })).toBeDisabled();
+    });
+
     it("renders normalized edit content and delegates every action", async () => {
         const user = userEvent.setup();
         const onView = vi.fn();
