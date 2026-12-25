@@ -64,10 +64,9 @@ export function HeaderActionsMenu({
             >
                 {items.map((item) => {
                     const Icon = item.icon;
-                    const tUi = useUiText();
-    return (
+                    return (
                         <DropdownItem
-                            key={tUi(item.label)}
+                            key={item.label}
                             disabled={item.disabled}
                             variant={
                                 item.variant === "danger"
