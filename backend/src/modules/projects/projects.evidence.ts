@@ -14,7 +14,7 @@ import { downloadFile, storageKey } from "../../lib/storage";
 import { copyDocumentVersionFiles } from "../documents/documents.service";
 import type { Db } from "./projects.shared";
 
-type Actor = { projectId: string; userId: string; userEmail?: string };
+export type EvidenceActor = { projectId: string; userId: string; userEmail?: string };
 type Failure = { ok: false; status: number; detail: string };
 const deny = (status: number, detail: string): Failure => ({
   ok: false,
@@ -25,31 +25,34 @@ const notFound = () => deny(404, "The project or evidence is unavailable.");
 const readOnly = () =>
   deny(403, "Edit access is required to file or change evidence.");
 const columns =
-  "id,number,filename,file_type,document_id,version_id,version_number,purpose,locator,missing,updated_at,filed_sha256,version:document_versions!project_evidence_version_id_fkey(deleted_at,content_sha256)";
+  "id,number,filename,file_type,document_id,version_id,version_number,purpose,locator,missing,updated_at,filed_sha256,document:documents!project_evidence_document_id_fkey(project_id,archived_at),version:document_versions!project_evidence_version_id_fkey(document_id,deleted_at,content_sha256,storage_path)";
 type EvidenceRow = Omit<ProjectEvidenceItem, "availability"> & {
   filed_sha256: string | null;
-  version: { deleted_at: string | null; content_sha256: string | null } | null;
+  document: { project_id: string | null; archived_at: string | null } | null;
+  version: {
+    document_id: string;
+    deleted_at: string | null;
+    content_sha256: string | null;
+    storage_path: string | null;
+  } | null;
 };
-function publicEntry({
-  filed_sha256,
-  version,
-  ...entry
-}: EvidenceRow): ProjectEvidenceItem {
-  const availability =
-    !entry.document_id || !version || version.deleted_at
-      ? "missing"
-      : filed_sha256 &&
-          version.content_sha256 &&
-          filed_sha256 !== version.content_sha256
-        ? "changed"
-        : "available";
-  return { ...entry, availability };
+function publicEntry(
+  { filed_sha256, document, version, ...entry }: EvidenceRow,
+  projectId: string,
+): ProjectEvidenceItem {
+  if (
+    !entry.document_id || !entry.version_id ||
+    document?.project_id !== projectId || document.archived_at ||
+    !version?.storage_path || version.deleted_at ||
+    version.document_id !== entry.document_id
+  ) return { ...entry, availability: "missing" };
+  const changed = filed_sha256 && filed_sha256 !== version.content_sha256;
+  return { ...entry, availability: changed ? "changed" : "available" };
 }
 
-export async function listProjectEvidence(
-  db: Db,
-  actor: Actor,
-): Promise<Failure | { ok: true; value: ProjectEvidenceDirectory }> {
+// Scope the pinned document and its edition to this project in the same
+// read as the notes. Only the download service needs the private source.
+export async function loadEvidenceEntries(db: Db, actor: EvidenceActor) {
   const access = await checkProjectAccess(
     actor.projectId,
     actor.userId,
@@ -65,10 +68,27 @@ export async function listProjectEvidence(
       .is("removed_at", null),
   );
   return {
+    ok: true as const,
+    canEdit: can(access.projectRole, "docs.organize"),
+    entries: rows.sort((a, b) => a.number - b.number).map((row) => ({
+      item: publicEntry(row, actor.projectId),
+      storagePath: row.version?.storage_path,
+      hash: row.filed_sha256 ?? row.version?.content_sha256,
+    })),
+  };
+}
+
+export async function listProjectEvidence(
+  db: Db,
+  actor: EvidenceActor,
+): Promise<Failure | { ok: true; value: ProjectEvidenceDirectory }> {
+  const result = await loadEvidenceEntries(db, actor);
+  if (!result.ok) return result;
+  return {
     ok: true,
     value: {
-      items: rows.map(publicEntry).sort((a, b) => a.number - b.number),
-      can_edit: can(access.projectRole, "docs.organize"),
+      items: result.entries.map(({ item }) => item),
+      can_edit: result.canEdit,
     },
   };
 }
@@ -85,14 +105,14 @@ export async function readEvidenceForProjectChat(db: Db, projectId: string) {
   if (result.error) throw result.error;
   const rows = result.data as unknown as EvidenceRow[];
   return {
-    items: rows.slice(0, 80).map(publicEntry),
+    items: rows.slice(0, 80).map((row) => publicEntry(row, projectId)),
     hasMore: rows.length > 80,
   };
 }
 
 export async function fileProjectEvidence(
   db: Db,
-  actor: Actor,
+  actor: EvidenceActor,
   documentId: string,
   versionId: string | null,
   notes: ProjectEvidenceNotes,
@@ -237,7 +257,7 @@ export async function fileProjectEvidence(
 
 export async function updateProjectEvidence(
   db: Db,
-  actor: Actor,
+  actor: EvidenceActor,
   id: string,
   revision: string,
   notes: ProjectEvidenceNotes | null,

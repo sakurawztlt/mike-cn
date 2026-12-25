@@ -6,10 +6,12 @@
 
 import { z } from "zod";
 import { Router, type Response } from "express";
+import type { ProjectEvidenceExport } from "@mike/contracts";
 import { requireAuth, requireMfaIfEnrolled } from "../../middleware/auth";
 import { asyncRoute, routerErrorHandler } from "../../middleware/asyncRoute";
 import { createServerSupabase } from "../../lib/supabase";
 import { sendInternalError } from "../../lib/httpError";
+import { pipeToResponse } from "../../lib/pipeToResponse";
 import {
   DOCUMENT_WORKSPACE_MISMATCH_CODE,
   DOCUMENT_WORKSPACE_MISMATCH_DETAIL,
@@ -23,7 +25,7 @@ import {
 import { parseProjectSort } from "../../lib/sort";
 import { parseProjectScope } from "./projects.overview";
 import {
-  listProjectEvidence, fileProjectEvidence, updateProjectEvidence, exportEvidenceWord,
+  listProjectEvidence, fileProjectEvidence, updateProjectEvidence, prepareEvidenceExport,
   getProjectsOverview,
   getProjectSummaries,
   searchProjectDirectory,
@@ -132,40 +134,60 @@ for (const method of ["patch", "delete"] as const) {
     }),
   );
 }
-projectsRouter.get(
-  "/:projectId/evidence/export",
-  requireAuth,
-  requireMfaIfEnrolled,
-  asyncRoute(async (req, res) => {
-    if (req.query.audience !== "team" && req.query.audience !== "client")
-      return void res
-        .status(422)
-        .json({ detail: "Select the team or client edition." });
-    const result = await listProjectEvidence(
-      createServerSupabase(),
-      evidenceActor(res, req.params.projectId),
-    );
-    if (!result.ok)
-      return void res.status(result.status).json({ detail: result.detail });
-    const team = req.query.audience === "team";
-    const file = await exportEvidenceWord(
-      req.params.projectId,
-      result.value.items,
-      team,
-    );
-    const name = team ? "证据目录（团队版）.docx" : "证据目录（对外版）.docx";
-    res.setHeader("Cache-Control", "private, no-store");
-    res.setHeader(
-      "Content-Disposition",
-      `attachment; filename="evidence.docx"; filename*=UTF-8''${encodeURIComponent(name)}`,
-    );
-    res
-      .type(
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-      )
-      .send(file);
-  }),
-);
+const audience = z.enum(["team", "client"]);
+const fullExport = z.object({ audience }).transform((value) => ({
+  ...value,
+  items: undefined,
+}));
+const reviewedExport: z.ZodType<ProjectEvidenceExport> = z.strictObject({
+  audience,
+  include_originals: z.boolean().optional(),
+  items: z.array(z.strictObject({
+    id: z.uuid(),
+    updated_at: z.iso.datetime({ offset: true }),
+    availability: z.enum(["available", "changed", "missing"]),
+  })).min(1),
+});
+
+// Existing download links request the complete directory. A reviewed POST
+// must always have an explicit selection, including when all rows were chosen.
+const downloadEvidence = asyncRoute(async (req, res) => {
+  const parsed = req.method === "POST"
+    ? reviewedExport.safeParse(req.body)
+    : fullExport.safeParse(req.query);
+  if (!parsed.success)
+    return void res.status(422).json({ detail: "Select the team or client edition and valid evidence." });
+
+  const result = await prepareEvidenceExport(
+    createServerSupabase(),
+    evidenceActor(res, req.params.projectId),
+    parsed.data,
+  );
+  if (!result.ok)
+    return void res.status(result.status).json({ detail: result.detail });
+  const extension = result.kind === "zip" ? "zip" : "docx";
+  res.setHeader("Cache-Control", "private, no-store");
+  res.setHeader(
+    "Content-Disposition",
+    `attachment; filename="evidence.${extension}"; filename*=UTF-8''${encodeURIComponent(result.name)}`,
+  );
+  if (result.kind === "word") {
+    res.type("application/vnd.openxmlformats-officedocument.wordprocessingml.document").send(result.word);
+    return;
+  }
+  res.type("application/zip");
+  try {
+    await pipeToResponse(result.stream, res);
+  } catch (error) {
+    if (!res.headersSent && !res.destroyed) sendInternalError(res, error);
+  } finally {
+    result.dispose();
+  }
+});
+projectsRouter
+  .route("/:projectId/evidence/export")
+  .get(requireAuth, requireMfaIfEnrolled, downloadEvidence)
+  .post(requireAuth, requireMfaIfEnrolled, downloadEvidence);
 
 // GET /projects
 // Pass ?include=documents to also receive each project's documents in the

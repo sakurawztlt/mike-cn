@@ -185,6 +185,7 @@ export function EvidenceDialog({
   return (
     <Modal
       open
+      className="bg-app-surface!"
       onClose={() => {
         if (!busy) onClose();
       }}
@@ -197,7 +198,7 @@ export function EvidenceDialog({
         onClick: () => void save(),
       }}
     >
-      <div className="space-y-4 px-1 py-3">
+      <div data-modal-scroll className="min-h-0 space-y-4 overflow-y-auto px-1 py-3">
         <p className="break-words font-medium">
           {file?.filename ?? entry?.filename} {num != null && `V${num}`}
         </p>

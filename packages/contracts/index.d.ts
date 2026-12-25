@@ -811,3 +811,8 @@ export type ProjectEvidenceItem = ProjectEvidenceNotes & {
   updated_at: string; availability: 'available' | 'changed' | 'missing';
 };
 export type ProjectEvidenceDirectory = { items: ProjectEvidenceItem[]; can_edit: boolean };
+export type ProjectEvidenceExport = {
+  audience: "team" | "client";
+  include_originals?: boolean;
+  items: Pick<ProjectEvidenceItem, "id" | "updated_at" | "availability">[];
+};

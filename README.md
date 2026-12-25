@@ -136,3 +136,7 @@ retain their publishers' separate licenses and notices.
 ## Mike 中国法
 
 本 fork 增加中国大陆劳动争议类案研究工作流、限定范围的官方来源索引和关闭自助注册的家庭部署配置。流程参考 [Claude for Legal 中国法版](https://github.com/CSlawyer1985/claude-for-legal-ZH/tree/main/legal-research-cn)（Apache-2.0）。参见[部署说明](deploy/home/README.md)。
+
+在项目的「证据目录」中可按编号、文件名和标注搜索，筛选待补材料、待标注项及异常原件。输入 `#12` 可直接查证据 12。打开原件后可在当前结果中逐件核对和编辑标注。
+
+「导出证据」默认预选当前结果，保留入卷编号和版本。对外版 Word 收录文件名、位置与证明事项，团队版另含待补备注及需登录的原件链接。勾选「同时打包原件」会在 ZIP 内附上带编号的入卷文件，文件内已有的批注和修订随原件保留。每包最多 200 件、原件总计最多 2 GB。选中条目有变动时请先刷新复核。

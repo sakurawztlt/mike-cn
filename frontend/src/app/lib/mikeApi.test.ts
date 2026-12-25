@@ -63,6 +63,7 @@ import {
     cancelGoogleDriveOAuth,
     disconnectGoogleDrive,
     downloadDocumentsZip,
+    downloadEvidenceExport,
     downloadUserExport,
     generateTabularColumnPrompt,
     getChatAccess,
@@ -92,6 +93,10 @@ import {
     getOpenRouterModels,
     getVercelModels,
     getProject,
+    getProjectEvidence,
+    fileProjectEvidence,
+    changeEvidence,
+    searchChinaLegalLibrary,
     getProjectMemory,
     getProjectDirectoryLevel,
     getProjectFilterOptions,
@@ -777,6 +782,76 @@ describe("apiRequest plumbing (via thin wrappers)", () => {
         expect(lastFetchCall().url).toBe(
             "/api/chat?limit=5&offset=10&before_updated_at=2026-09-21T12%3A00%3A00.000Z&before_id=chat-5",
         );
+    });
+});
+
+describe("case review APIs", () => {
+    it("lists, files, updates and removes the pinned edition using the reviewed revision", async () => {
+        fetchMock.mockImplementation(async () => jsonResponse({ id: "entry" }));
+        const notes = { purpose: "交付", locator: "第 3 页", missing: "" };
+        const edition = { document_id: "doc", version_id: "original" };
+        await getProjectEvidence("p");
+        await fileProjectEvidence("p", edition, notes);
+        await changeEvidence("p", "entry", "r1", notes);
+        await changeEvidence("p", "entry", "r2", null);
+        expect(fetchMock.mock.calls.map(([url, init]) => [
+            init.method ?? "GET", url, init.body && JSON.parse(init.body),
+        ])).toEqual([
+            ["GET", "/api/projects/p/evidence", undefined],
+            ["POST", "/api/projects/p/evidence", { ...edition, ...notes }],
+            ["PATCH", "/api/projects/p/evidence/entry", { ...notes, revision: "r1" }],
+            ["DELETE", "/api/projects/p/evidence/entry", { revision: "r2" }],
+        ]);
+    });
+
+    it("preserves the date and provision when looking up an earlier law and clears them for cases", async () => {
+        fetchMock.mockImplementation(async () => jsonResponse({ hits: [] }));
+        const law = { query: "公司 + 股东", kind: "law" as const, law: "公司法", article: "47", as_of: "2024-06-30" };
+        const precedent = { query: "1", kind: "case" as const };
+        await searchChinaLegalLibrary(law);
+        await searchChinaLegalLibrary(precedent);
+        expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+            "/api/documents/china-legal/search?" + new URLSearchParams(law),
+            "/api/documents/china-legal/search?" + new URLSearchParams(precedent),
+        ]);
+    });
+});
+
+describe("downloadEvidenceExport", () => {
+    it("sends only the reviewed ids, revisions and availability on a private POST", async () => {
+        fetchMock.mockResolvedValue(new Response("word", {
+            headers: { "content-type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document" },
+        }));
+        const entry = {
+            id: "entry", updated_at: "revision", availability: "available" as const,
+            filename: "contract.pdf", missing: "private note",
+        };
+        const result = await downloadEvidenceExport("a/b", "client", [entry]);
+        expect(await result.text()).toBe("word");
+        const [url, init] = fetchMock.mock.calls[0];
+        expect(url).toBe("/api/projects/a%2Fb/evidence/export");
+        expect(init.method).toBe("POST");
+        expect(JSON.parse(init.body)).toEqual({
+            audience: "client", include_originals: false,
+            items: [{ id: "entry", updated_at: "revision", availability: "available" }],
+        });
+    });
+
+    it("accepts archives only when requested and rejects an HTML fallback or empty download", async () => {
+        const zip = { headers: { "content-type": "application/zip" } };
+        const items = [{ id: "a", updated_at: "r", availability: "available" as const }];
+        fetchMock.mockResolvedValueOnce(new Response("bytes", zip))
+            .mockResolvedValueOnce(new Response("", zip))
+            .mockResolvedValueOnce(new Response("html", { headers: { "content-type": "text/html" } }));
+        expect((await downloadEvidenceExport("p", "client", items, true)).type).toBe("application/zip");
+        expect(JSON.parse(fetchMock.mock.calls[0][1].body).include_originals).toBe(true);
+        await expect(downloadEvidenceExport("p", "client", items, true)).rejects.toThrow();
+        await expect(downloadEvidenceExport("p", "client", items)).rejects.toThrow();
+    });
+
+    it("surfaces changed selections instead of saving the error as Word", async () => {
+        fetchMock.mockResolvedValue(jsonResponse({ detail: "Selection changed" }, { status: 409 }));
+        await expect(downloadEvidenceExport("p", "team", [])).rejects.toMatchObject({ status: 409 });
     });
 });
 

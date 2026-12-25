@@ -3,6 +3,7 @@ import type { Operation } from "@mike/client";
 import { settleWithConcurrency } from "@mike/client";
 import type {
     TabularReviewHistoryStatus,
+    ProjectEvidenceExport,
     ChinaLegalSearchResult,
     AuditActor,
     AuditActorPage,
@@ -257,19 +258,24 @@ export async function uploadFilesWithSession<T>(args: {
     });
 }
 
-async function apiBlobRequest(operation: Operation, path: string): Promise<{
+async function apiBlobRequest(operation: Operation, path: string, body?: object, signal?: AbortSignal): Promise<{
     blob: Blob;
     filename: string | null;
 }> {
+    const method = body ? "POST" : "GET";
     const response = await apiFetch(`${API_BASE}${path}`, {
         cache: "no-store",
+        method,
         headers: {
             Accept: "application/json",
+            ...(body && { "Content-Type": "application/json" }),
         },
+        body: body && JSON.stringify(body),
+        signal,
     }, operation);
 
     if (!response.ok) {
-        throw await toApiError(response, path, "GET", operation);
+        throw await toApiError(response, path, method, operation);
     }
 
     const disposition = response.headers.get("content-disposition") ?? "";
@@ -523,10 +529,11 @@ export async function searchProjectDirectory(options: {
     });
 }
 
-export async function getProjectEvidence(projectId: string) {
+export async function getProjectEvidence(projectId: string, signal?: AbortSignal) {
     return apiRequest<import("@mike/contracts").ProjectEvidenceDirectory>(
         "projects.manage",
         `/projects/${projectId}/evidence`,
+        { signal },
     );
 }
 export async function fileProjectEvidence(
@@ -560,11 +567,31 @@ export async function changeEvidence(
         },
     );
 }
-export function evidenceExportUrl(
+export async function downloadEvidenceExport(
     projectId: string,
-    audience: "client" | "team",
+    audience: ProjectEvidenceExport["audience"],
+    items: ProjectEvidenceExport["items"],
+    includeOriginals = false,
+    signal?: AbortSignal,
 ) {
-    return `${API_BASE}/projects/${encodeURIComponent(projectId)}/evidence/export?audience=${audience}`;
+    const request: ProjectEvidenceExport = {
+        audience,
+        include_originals: includeOriginals,
+        items: items.map(({ id, updated_at, availability }) => ({ id, updated_at, availability })),
+    };
+    const file = await apiBlobRequest(
+        "projects.manage",
+        `/projects/${encodeURIComponent(projectId)}/evidence/export`,
+        request,
+        signal,
+    );
+    const expected = includeOriginals
+        ? "application/zip"
+        : "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    if (file.blob.type !== expected || !file.blob.size) {
+        throw new Error("Unexpected evidence download format");
+    }
+    return file.blob;
 }
 
 export async function listProjectIds(options?: {

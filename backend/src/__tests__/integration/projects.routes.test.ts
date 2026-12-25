@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import request from "supertest";
+import JSZip from "jszip";
+import { Readable } from "node:stream";
+import { headFile, openFileStream } from "../../lib/storage";
 import {
     supabaseState,
     resetSupabaseState,
@@ -37,6 +40,12 @@ vi.mock("../../middleware/auth", async () => {
     const { authMock } = await import("../helpers/authMock.js");
     return authMock();
 });
+
+vi.mock("../../lib/storage", async (original) => ({
+    ...(await original<typeof import("../../lib/storage")>()),
+    headFile: vi.fn(),
+    openFileStream: vi.fn(),
+}));
 
 // Every export of lib/access must be present — other routers (chat, documents,
 // downloads, tabular) import from it at app load.
@@ -111,6 +120,146 @@ describe("projects.routes", () => {
             project: { id: "p1", user_id: "u1", org_id: null },
         });
         deleteProjectsByIds.mockResolvedValue(1);
+    });
+
+    describe("reviewed evidence downloads", () => {
+        const path = "/projects/p1/evidence/export";
+        const digest = (text: string) => crypto.createHash("sha256").update(text).digest("hex");
+        const row = (number: number) => ({
+            id: `07011986-695a-43ba-a356-${String(number).padStart(12, "0")}`,
+            number, filename: `file-${number}.pdf`, version_number: 2,
+            document_id: "document", version_id: "version", file_type: "pdf",
+            document: { project_id: "p1", archived_at: null },
+            filed_sha256: digest("edition-" + number),
+            version: {
+                document_id: "document", storage_path: "edition-" + number,
+                content_sha256: digest("edition-" + number), deleted_at: null,
+            },
+            updated_at: "2026-11-09T02:12:15.144576+00:00",
+            purpose: "付款\n第二期", locator: "第3页", missing: "仅供团队的备注",
+        });
+        const reviewed = (number: number) => ({
+            id: row(number).id, updated_at: row(number).updated_at, availability: "available",
+        });
+        const post = (items: unknown[]) => request(app).post(path).set(...AUTH).send({ audience: "client", items });
+        const archive = (items: unknown[]) => request(app).post(path).set(...AUTH).send({
+            audience: "client", items, include_originals: true,
+        });
+        const download = (req: request.Test) => req.buffer(true).parse((res, done) => {
+            const chunks: Buffer[] = [];
+            res.on("data", (chunk: Buffer) => chunks.push(chunk));
+            res.on("end", () => done(null, Buffer.concat(chunks)));
+        }).expect(200);
+        beforeEach(() => {
+            supabaseState.tables.project_evidence = { data: [row(10), row(1), row(2)], error: null };
+            vi.mocked(headFile).mockImplementation(async (key) => ({ size: key.length, contentType: null, etag: null }));
+            vi.mocked(openFileStream).mockImplementation(async (key) => Readable.from([Buffer.from(key)]));
+        });
+
+        it("serves only public evidence fields and marks moved or archived documents unavailable", async () => {
+            supabaseState.tables.project_evidence = { data: [
+                row(1),
+                { ...row(2), document: { project_id: "other" } },
+                { ...row(3), document: { project_id: "p1", archived_at: "yesterday" } },
+                { ...row(4), version: { ...row(4).version, document_id: "other" } },
+            ], error: null };
+            const res = await request(app).get("/projects/p1/evidence").set(...AUTH).expect(200);
+            expect(res.body.items.map((x: { availability: string }) => x.availability))
+                .toEqual(["available", "missing", "missing", "missing"]);
+            expect(res.text).not.toMatch(/storage_path|edition-1|sha256|project_id/);
+            await archive([reviewed(2)]).expect(409);
+            expect(headFile).not.toHaveBeenCalled();
+        });
+
+        it("includes two distinct historical editions with the same name and a matching client directory", async () => {
+            supabaseState.tables.project_evidence = { data: [
+                { ...row(1), filename: "合同.pdf", version_number: 1 },
+                row(2),
+                { ...row(10), filename: "合同.pdf", version_id: "later" },
+            ], error: null };
+            const res = await download(archive([reviewed(10), reviewed(1)]));
+            expect(res.type).toBe("application/zip");
+            const zip = await JSZip.loadAsync(res.body, { checkCRC32: true });
+            expect(Object.keys(zip.files)).toEqual(["证据目录（对外版）.docx", "证据1_V1_合同.pdf", "证据10_V2_合同.pdf"]);
+            expect(await zip.file("证据1_V1_合同.pdf")!.async("string")).toBe("edition-1");
+            expect(await zip.file("证据10_V2_合同.pdf")!.async("string")).toBe("edition-10");
+            const word = await JSZip.loadAsync(await zip.file("证据目录（对外版）.docx")!.async("nodebuffer"));
+            expect(await word.file("word/document.xml")!.async("string")).not.toMatch(/file-2|仅供团队/);
+        });
+
+        it("does not silently skip missing objects or stream oversized archives", async () => {
+            vi.mocked(headFile).mockResolvedValueOnce(null);
+            await archive([reviewed(1), reviewed(2)]).expect(422);
+            vi.mocked(headFile).mockResolvedValueOnce({ size: 3 * 1024 ** 3, contentType: null, etag: null });
+            await archive([reviewed(1)]).expect(413);
+            await archive(Array.from({ length: 201 }, (_, i) => reviewed(i + 1))).expect(413);
+            expect(openFileStream).not.toHaveBeenCalled();
+        });
+
+        it.each(["truncated", "edition-9", "edition-1 plus"])(
+            "aborts an archive when stored bytes differ from the filed version (%s)",
+            async (actual) => {
+                vi.mocked(openFileStream).mockResolvedValueOnce(Readable.from([Buffer.from(actual)]));
+                await expect(download(archive([reviewed(1)]))).rejects.toThrow(/aborted|socket hang up|reset/i);
+            },
+        );
+
+        it("keeps a long renamed file under one numbered ZIP entry with its extension intact", async () => {
+            supabaseState.tables.project_evidence = {
+                data: [{ ...row(1), filename: "../备份\\合同:" + "复核".repeat(110) + ".pdf" }], error: null,
+            };
+            const res = await download(archive([reviewed(1)]));
+            const zip = await JSZip.loadAsync(res.body, { checkCRC32: true });
+            const [name] = Object.keys(zip.files).filter((file) => file.endsWith(".pdf"));
+            expect(name).toMatch(/^证据1_V2_/);
+            expect(name).not.toMatch(/[\\/:]/);
+            expect(Buffer.byteLength(name)).toBeLessThanOrEqual(240);
+        });
+
+        it("exports exactly the chosen rows with original numbering in directory order", async () => {
+            const res = await download(post([reviewed(10), reviewed(1)]));
+            expect(res.headers["cache-control"]).toContain("no-store");
+            const word = await JSZip.loadAsync(res.body);
+            const xml = await word.file("word/document.xml")!.async("string");
+            expect(xml).toMatch(/file-1\.pdf.*file-10\.pdf/s);
+            expect(xml).toContain("证据10");
+            expect(xml).not.toMatch(/file-2\.pdf|仅供团队|待补材料|团队内部/);
+            expect(await word.file("word/_rels/document.xml.rels")!.async("string")).not.toContain("evidence?item=");
+        });
+
+        it("refuses partial, removed, changed or out-of-project selections", async () => {
+            await post([reviewed(1), reviewed(42)]).expect(409);
+            await post([{ ...reviewed(1), updated_at: "2026-10-10T00:00:00Z" }]).expect(409);
+            supabaseState.tables.project_evidence = {
+                data: [{ ...row(1), version: { ...row(1).version, content_sha256: "other" } }], error: null,
+            };
+            await post([reviewed(1)]).expect(409);
+            supabaseState.tables.project_evidence = { data: [{ ...row(1), version: null }], error: null };
+            await post([reviewed(1)]).expect(409);
+        });
+
+        it("never turns empty, repeated or invalid rows into a complete export", async () => {
+            await post([]).expect(422);
+            await post([reviewed(1), reviewed(1)]).expect(422);
+            await post([{ ...reviewed(1), purpose: "forged" }]).expect(422);
+            await request(app).post(path + "?audience=team").set(...AUTH).send({}).expect(422);
+        });
+
+        it("applies project access to both download paths", async () => {
+            checkProjectAccess.mockResolvedValue({ ok: false });
+            await post([reviewed(1)]).expect(404);
+            await archive([reviewed(1)]).expect(404);
+            expect(headFile).not.toHaveBeenCalled();
+            await request(app).get(path + "?audience=team").set(...AUTH).expect(404);
+        });
+
+        it("keeps existing full-directory team links working", async () => {
+            const res = await download(request(app).get(path + "?audience=team").set(...AUTH));
+            const word = await JSZip.loadAsync(res.body);
+            const xml = await word.file("word/document.xml")!.async("string");
+            expect(xml).toContain("仅供团队的备注");
+            expect(xml).toMatch(/file-1\.pdf.*file-2\.pdf.*file-10\.pdf/s);
+        });
     });
 
     describe("PATCH /projects/:projectId/documents/:documentId", () => {
