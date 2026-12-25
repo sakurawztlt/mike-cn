@@ -541,13 +541,12 @@ export async function prepareProjectChatStream(
             number: `证据${row.number}`,
             filename: row.filename,
             edition: row.version_number,
+            // An unversioned lookup resolves to the active document. It
+            // cannot stand in for an unavailable or changed filed edition.
             document:
-              row.document_id &&
-              documentPromptRef(
-                row.document_id,
-                row.filename,
-                row.version_id ?? undefined,
-              ).slug,
+              row.availability === "available" && row.document_id && row.version_id
+                ? resolveAttachment(row.document_id, row.version_id) ?? null
+                : null,
             locator: row.locator.slice(0, 200),
             purpose: row.purpose.slice(0, 420),
             missing: row.missing.slice(0, 200),

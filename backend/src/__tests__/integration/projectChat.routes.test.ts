@@ -41,6 +41,7 @@ const {
   dbRpcCalls: [] as { name: string; args: unknown }[],
   // Holds the insert of the assistant's answer open until a test releases it.
   dbControl: {
+    evidence: [] as Record<string, unknown>[],
     assistantInsertGate: null as Promise<void> | null,
     // Fails this many assistant inserts before letting one through.
     assistantInsertFailures: 0,
@@ -49,7 +50,7 @@ const {
 
 function makeQuery(table: string) {
     const result = {
-        data: table === "project_evidence" ? [] : { id: "chat-1", title: null, project_id: "p1" },
+        data: table === "project_evidence" ? dbControl.evidence : { id: "chat-1", title: null, project_id: "p1" },
         error: null,
     };
     const q: Record<string, unknown> = {};
@@ -254,6 +255,7 @@ describe("POST /projects/:projectId/chat", () => {
     dbRpcCalls.length = 0;
     dbControl.assistantInsertGate = null;
     dbControl.assistantInsertFailures = 0;
+    dbControl.evidence = [];
         buildMessages.mockReturnValue([]);
         buildProjectDocContext.mockResolvedValue({
             docIndex: {},
@@ -977,6 +979,39 @@ describe("POST /projects/:projectId/chat", () => {
             expect(runLLMStream).not.toHaveBeenCalled();
         },
     );
+
+    it("never substitutes the active document for a missing or changed evidence edition", async () => {
+        const base = {
+            filename: "annex.pdf", file_type: "pdf", document_id: "doc",
+            document: { project_id: "p1", archived_at: null },
+            locator: "p. 3", purpose: "price", missing: "", filed_sha256: "filed",
+        };
+        const version = {
+            document_id: "doc", storage_path: "private-path",
+            deleted_at: null, content_sha256: "filed",
+        };
+        dbControl.evidence = [
+            { ...base, id: "gone", number: 1, version: null, version_id: null },
+            { ...base, id: "changed", number: 2, version_id: "v2", version: { ...version, content_sha256: "updated" } },
+            { ...base, id: "available", number: 3, version_id: "v3", version },
+        ];
+        buildProjectDocContext.mockResolvedValue({
+            docIndex: {
+                active: { document_id: "doc", version_id: "v2", filename: "active.pdf" },
+                pinned: { document_id: "doc", version_id: "v3", filename: "pinned.pdf" },
+            },
+            docStore: new Map(),
+            folderPaths: new Map(),
+        });
+        await request(app).post("/projects/p1/chat").set("Authorization", "Bearer test")
+            .send(VALID_BODY).expect(200);
+        const prompt = buildMessages.mock.calls[0][2] as string;
+        expect(prompt).toContain('"document":"pinned"');
+        expect(prompt).not.toContain('"document":"active"');
+        expect(prompt).not.toContain("private-path");
+        expect(prompt).toContain('"availability":"changed"');
+        expect(prompt).toContain('"availability":"missing"');
+    });
 
     it("fences canonical displayed and attached document filenames", async () => {
         const canonicalFilename =
