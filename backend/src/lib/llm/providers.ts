@@ -45,6 +45,7 @@ import {
 } from "./registry";
 import type {
   ApiKeyName,
+  CompleteTextParams,
   ConfiguredModel,
   Provider,
   ReasoningLevel,
@@ -66,15 +67,6 @@ const OPENCODE_GO_BASE_URL =
   "https://opencode.ai/zen/go/v1";
 const VERCEL_GATEWAY_BASE_URL =
   process.env.VERCEL_AI_GATEWAY_BASE_URL?.trim().replace(/\/+$/, "");
-
-type CompleteProviderParams = {
-  model: string;
-  systemPrompt?: string;
-  user: string;
-  maxTokens?: number;
-  abortSignal?: AbortSignal;
-  apiKeys?: UserApiKeys;
-};
 
 type RouterProvider = Extract<
   Provider,
@@ -936,7 +928,7 @@ export function fallbackReasoningLevelFromProviderError(
 }
 
 export async function completeWithProvider(
-  params: CompleteProviderParams,
+  params: CompleteTextParams,
 ): Promise<string> {
   return completeAiSdkText(
     params,

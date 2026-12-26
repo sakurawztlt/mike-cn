@@ -174,6 +174,17 @@ export type ProviderSettings = {
     custom?: { baseUrl: string } | null;
 };
 
+export type CompleteTextParams = {
+    model: string;
+    systemPrompt?: string;
+    user: string;
+    /** Authorized originals for this request only. Never serialize into a transcript. */
+    media?: readonly LlmToolMedia[];
+    maxTokens?: number;
+    abortSignal?: AbortSignal;
+    apiKeys?: UserApiKeys;
+};
+
 export type StreamChatParams = {
     model: string;
     systemPrompt: string;

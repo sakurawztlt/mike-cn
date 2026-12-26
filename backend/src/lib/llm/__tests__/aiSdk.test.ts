@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { streamAiSdk, withPrefixCacheHints } from "../aiSdk";
+import { completeAiSdkText, streamAiSdk, withPrefixCacheHints } from "../aiSdk";
 
 const messages = [
   { role: "user" as const, content: "memory" },
@@ -53,6 +53,37 @@ it("sends tool-read originals as native photo and PDF input through the compatib
       { type: "file", file: { filename: "document.pdf", file_data: `data:application/pdf;base64,${pdf.toString("base64")}` } },
     ]),
   });
+});
+
+it("sends case analysis originals as labelled user inputs in a single non-streaming request", async () => {
+  const { createOpenAICompatible } = await import("@ai-sdk/openai-compatible");
+  const requests: { messages: { content: unknown }[] }[] = [];
+  const model = createOpenAICompatible({
+    name: "review", baseURL: "https://fixture.example/v1",
+    fetch: async (_, request) => {
+      requests.push(JSON.parse(String(request?.body)));
+      return Response.json({ id: "r", created: 1, model: "review", object: "chat.completion",
+        choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: "{}" } }] });
+    },
+  }).chatModel("fixture");
+  const image = Buffer.from("png-fixture");
+  const pdf = Buffer.from("%PDF-1.7 fixture");
+  const response = await completeAiSdkText({
+    user: "Review",
+    media: [
+      { label: "E3", mediaType: "image/png", bytes: image },
+      { label: "E4", mediaType: "application/pdf", bytes: pdf },
+    ],
+  }, { provider: "openai-compatible", label: "Fixture", modelId: "fixture", model });
+  expect(response).toBe("{}");
+  expect(requests).toHaveLength(1);
+  expect(requests[0].messages[0].content).toMatchObject([
+    { type: "text", text: "Review" },
+    { type: "text", text: "Source document: E3" },
+    { type: "image_url", image_url: { url: `data:image/png;base64,${image.toString("base64")}` } },
+    { type: "text", text: "Source document: E4" },
+    { type: "file", file: { file_data: `data:application/pdf;base64,${pdf.toString("base64")}` } },
+  ]);
 });
 
 describe("withPrefixCacheHints", () => {

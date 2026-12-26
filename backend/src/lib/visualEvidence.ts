@@ -1,8 +1,8 @@
-import { withExtractionRequest } from "../../../../lib/extraction/isolated";
-import type { LlmToolMedia } from "../../../../lib/llm/types";
-import { reportError } from "../../../../lib/observability/sentry";
-import { hasImageSignature } from "../../../../lib/profileImage";
-import { openFileStream } from "../../../../lib/storage";
+import { withExtractionRequest } from "./extraction/isolated";
+import type { LlmToolMedia } from "./llm/types";
+import { reportError } from "./observability/sentry";
+import { hasImageSignature } from "./profileImage";
+import { openFileStream } from "./storage";
 
 const MAX_ORIGINALS_PER_TURN = 4;
 const MAX_ORIGINAL_BYTES = 8 * 1024 * 1024;
@@ -11,7 +11,7 @@ const MAX_PDF_PAGES_PER_TURN = 20;
 
 export type VisualReadBudget = { count: number; bytes: number; pdfPages: number };
 
-async function downloadWithinLimit(path: string, limit: number, signal?: AbortSignal): Promise<Buffer | null> {
+export async function downloadWithinLimit(path: string, limit: number, signal?: AbortSignal): Promise<Buffer | null> {
   const stream = await openFileStream(path, { signal });
   try {
     const chunks: Buffer[] = [];

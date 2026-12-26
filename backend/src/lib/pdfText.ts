@@ -419,18 +419,27 @@ export async function extractPdfChatView(buf: ArrayBuffer): Promise<{
   text: string;
   notice: string | null;
   pageCount: number;
+  pageStarts: number[];
 }> {
   const read = await readPdfPages(buf);
   if (!read.pages) {
     reportUnreadablePdf(read.cause);
-    return { text: "", notice: null, pageCount: 0 };
+    return { text: "", notice: null, pageCount: 0, pageStarts: [] };
   }
   const { pages } = read;
   const emptyPages = pages.flatMap((page, i) => (page.empty ? [i + 1] : []));
+  // Offsets come from PDF pages, not from marker-like text printed by a party.
+  let offset = 0;
+  const starts = pages.map((page) => {
+    const start = offset;
+    offset += page.text.length + 2;
+    return start;
+  });
   return {
     text: emptyPages.length === pages.length ? "" : pages.map((page) => page.text).join("\n\n"),
     notice: textLayerNotice(emptyPages, pages.length),
     pageCount: pages.length,
+    pageStarts: emptyPages.length === pages.length ? [] : starts,
   };
 }
 

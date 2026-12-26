@@ -1,5 +1,5 @@
 import { readChinaLegalSource, searchChinaLegalSources } from "./chinaLegalSources";
-import { readVisualEvidence, type VisualReadBudget } from "./visualEvidence";
+import { readVisualEvidence, type VisualReadBudget } from "../../../../lib/visualEvidence";
 import type { LlmToolMedia } from "../../../../lib/llm/types";
 import { rasterDocumentContentType } from "../../../../lib/documentTypes";
 import type { ConnectorApprovalItem, DocumentSearchEvent } from "@mike/contracts";
