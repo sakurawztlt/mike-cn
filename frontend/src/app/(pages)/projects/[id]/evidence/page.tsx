@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import type { ProjectEvidenceDirectory, ProjectEvidenceItem } from "@mike/contracts";
 import { PillButtonUI, TabPillButtonUI, TextButtonUI } from "@mike/ui";
-import { ArrowLeft, Download } from "lucide-react";
+import { ArrowLeft, Download, ListChecks } from "lucide-react";
+import { ProjectCaseAnalysis } from "@/app/components/projects/ProjectCaseAnalysis";
 import { SearchBar } from "@/app/components/ui/search-bar";
 import { useUiText } from "@/app/i18n/uiLanguage";
 import { changeEvidence, MikeApiError, getProjectEvidence } from "@/app/lib/mikeApi";
@@ -29,7 +30,10 @@ export default function EvidencePage({ params }: { params: Promise<{ id: string 
 }
 function EvidenceDirectory({ id }: { id: string }) {
     const t = useUiText();
-    const itemId = useSearchParams().get("item");
+    const params = useSearchParams();
+    const itemId = params.get("item");
+    const page = Number(params.get("page"));
+    const analysis = !itemId && params.get("view") === "analysis";
     const workspace = useProjectWorkspace();
     const documents = workspace.project?.id === id ? (workspace.project.documents ?? []) : [];
     const [data, setData] = useState<ProjectEvidenceDirectory | null>(null);
@@ -59,7 +63,7 @@ function EvidenceDirectory({ id }: { id: string }) {
             link?.scrollIntoView({ block: "nearest" });
             lastViewed.current = null;
         }
-    }, [itemId]);
+    }, [itemId, analysis]);
     useEffect(() => {
         let active = true;
         getProjectEvidence(id)
@@ -83,11 +87,13 @@ function EvidenceDirectory({ id }: { id: string }) {
         <section
             ref={section}
             className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-auto px-4 pb-6 sm:px-7"
-            aria-label={t("Evidence directory")}
+            aria-label={t(analysis ? "Case analysis" : "Evidence directory")}
         >
             <header className="my-4 flex flex-wrap items-center justify-between gap-2">
                 <div className="min-w-0">
-                    <h1 className="font-serif text-2xl">{t("Evidence directory")}</h1>
+                    <h1 className="font-serif text-2xl">
+                        {t(analysis ? "Case analysis" : "Evidence directory")}
+                    </h1>
                     {workspace.project?.id === id && (
                         <p className="mt-1 text-sm wrap-anywhere text-muted-foreground">
                             {workspace.project.name}
@@ -95,10 +101,10 @@ function EvidenceDirectory({ id }: { id: string }) {
                     )}
                 </div>
                 <Link
-                    href={itemId ? base : `/projects/${id}`}
+                    href={itemId || analysis ? base : `/projects/${id}`}
                     className="inline-flex items-center gap-1 py-1 text-sm underline underline-offset-4"
                     onNavigate={
-                        itemId
+                        itemId || analysis
                             ? (e) => {
                                   e.preventDefault();
                                   window.history.replaceState(null, "", base);
@@ -107,7 +113,7 @@ function EvidenceDirectory({ id }: { id: string }) {
                     }
                 >
                     <ArrowLeft aria-hidden className="size-4" />
-                    {t(itemId ? "Back to evidence" : "Project files")}
+                    {t(itemId || analysis ? "Back to evidence" : "Project files")}
                 </Link>
             </header>
             {error && (
@@ -124,6 +130,7 @@ function EvidenceDirectory({ id }: { id: string }) {
                 (selected ? (
                     <EvidenceOriginal
                         item={selected}
+                        page={Number.isSafeInteger(page) && page > 0 ? page : undefined}
                         results={visible}
                         onEdit={
                             data.can_edit
@@ -137,7 +144,20 @@ function EvidenceDirectory({ id }: { id: string }) {
                 ) : (
                     <p role="status">{t("Evidence was removed or is unavailable.")}</p>
                 ))}
-            {data && !itemId && (
+            {data &&
+                analysis &&
+                (data.can_edit ? (
+                    <ProjectCaseAnalysis
+                        projectId={id}
+                        items={data.items}
+                        initialSelection={visible}
+                        documents={documents}
+                        onDirectoryLoaded={setData}
+                    />
+                ) : (
+                    <p role="status">{t("Edit access is required to analyze this case.")}</p>
+                ))}
+            {data && !itemId && !analysis && (
                 <>
                     <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
                         {data.can_edit && documents.length > 0 && (
@@ -146,6 +166,19 @@ function EvidenceDirectory({ id }: { id: string }) {
                                 items={data.items}
                                 onOpen={setTarget}
                             />
+                        )}
+                        {data.can_edit && (
+                            <PillButtonUI
+                                tone="white"
+                                size="normal"
+                                className="sm:ml-auto"
+                                onClick={() =>
+                                    window.history.pushState(null, "", `${base}?view=analysis`)
+                                }
+                            >
+                                <ListChecks aria-hidden className="size-4" />
+                                {t("Case analysis")}
+                            </PillButtonUI>
                         )}
                         {data.items.length > 0 && (
                             <PillButtonUI

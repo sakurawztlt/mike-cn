@@ -11,11 +11,13 @@ import { EvidenceNotes, EvidenceTitle } from "./EvidenceSummary";
 
 export function EvidenceOriginal({
     item,
+    page,
     results,
     onEdit,
     onNavigate,
 }: {
     item: ProjectEvidenceItem;
+    page?: number;
     results: ProjectEvidenceItem[];
     onEdit?: () => void;
     onNavigate: (id: string) => void;
@@ -83,7 +85,7 @@ export function EvidenceOriginal({
                         key={item.version_id}
                         mode={{
                             kind: "document",
-                            initialPdfPage: evidencePageNumber(item.locator),
+                            initialPdfPage: page ?? evidencePageNumber(item.locator),
                         }}
                         document={{
                             document_id: item.document_id,

@@ -1,4 +1,9 @@
 {
+  "人大目录标为有效": "Listed as effective in the NPC catalogue",
+  "人大目录标为尚未施行": "Listed as pending in the NPC catalogue",
+  "人大目录标为已修改": "Listed as amended in the NPC catalogue",
+  "人大目录标为已废止": "Listed as repealed in the NPC catalogue",
+  "官方文本已校订，保留旧稿供复核": "Official text corrected. Earlier text retained for review.",
   "项目编号（选填）": "Project reference (optional)",
   "例如：律所内部编号": "For example, your firm's reference number",
   "项目编号": "Project reference",

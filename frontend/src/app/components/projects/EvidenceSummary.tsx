@@ -1,7 +1,7 @@
 import type { ProjectEvidenceItem } from "@mike/contracts";
 import { useUiText } from "@/app/i18n/uiLanguage";
 
-export function EvidenceTitle({ item }: { item: ProjectEvidenceItem }) {
+export function EvidenceTitle({ item }: { item: Pick<ProjectEvidenceItem, "number" | "filename" | "version_number"> }) {
     const t = useUiText();
     return (
         <>

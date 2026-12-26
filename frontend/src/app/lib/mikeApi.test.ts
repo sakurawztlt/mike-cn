@@ -94,6 +94,7 @@ import {
     getVercelModels,
     getProject,
     getProjectEvidence,
+    analyzeProjectCase,
     fileProjectEvidence,
     changeEvidence,
     searchChinaLegalLibrary,
@@ -786,6 +787,20 @@ describe("apiRequest plumbing (via thin wrappers)", () => {
 });
 
 describe("case review APIs", () => {
+    it("keeps the draft and evidence revisions in the authenticated request body and supports cancellation", async () => {
+        const request = {
+            mode: "references" as const, items: [],
+            draft: { kind: "text" as const, text: "《公司法》第四十七条" },
+        };
+        const controller = new AbortController();
+        fetchMock.mockResolvedValueOnce(jsonResponse({ references: [] }));
+        expect(await analyzeProjectCase("project/a", request, controller.signal)).toEqual({ references: [] });
+        const [url, init] = fetchMock.mock.calls[0];
+        expect(url).toBe("/api/projects/project%2Fa/case-analysis");
+        expect(init).toMatchObject({ credentials: "include", method: "POST", signal: controller.signal });
+        expect(JSON.parse(init.body)).toEqual(request);
+    });
+
     it("lists, files, updates and removes the pinned edition using the reviewed revision", async () => {
         fetchMock.mockImplementation(async () => jsonResponse({ id: "entry" }));
         const notes = { purpose: "交付", locator: "第 3 页", missing: "" };

@@ -4,6 +4,8 @@ import { settleWithConcurrency } from "@mike/client";
 import type {
     TabularReviewHistoryStatus,
     ProjectEvidenceExport,
+    CaseAnalysisRequest,
+    CaseAnalysisReport,
     ChinaLegalSearchResult,
     AuditActor,
     AuditActorPage,
@@ -534,6 +536,22 @@ export async function getProjectEvidence(projectId: string, signal?: AbortSignal
         "projects.manage",
         `/projects/${projectId}/evidence`,
         { signal },
+    );
+}
+export function analyzeProjectCase(
+    projectId: string,
+    request: CaseAnalysisRequest,
+    signal: AbortSignal,
+) {
+    return apiRequest<CaseAnalysisReport>(
+        "projects.case-analysis",
+        `/projects/${encodeURIComponent(projectId)}/case-analysis`,
+        {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(request),
+            signal,
+        },
     );
 }
 export async function fileProjectEvidence(
