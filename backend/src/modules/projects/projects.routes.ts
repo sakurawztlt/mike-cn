@@ -6,11 +6,12 @@
 
 import { z } from "zod";
 import { Router, type Response } from "express";
-import type { ProjectEvidenceExport } from "@mike/contracts";
+import type { CaseAnalysisRequest, ProjectEvidenceExport } from "@mike/contracts";
 import { requireAuth, requireMfaIfEnrolled } from "../../middleware/auth";
 import { asyncRoute, routerErrorHandler } from "../../middleware/asyncRoute";
 import { createServerSupabase } from "../../lib/supabase";
 import { sendInternalError } from "../../lib/httpError";
+import { sendServiceFailure } from "../../lib/serviceResult";
 import { pipeToResponse } from "../../lib/pipeToResponse";
 import {
   DOCUMENT_WORKSPACE_MISMATCH_CODE,
@@ -25,6 +26,7 @@ import {
 import { parseProjectSort } from "../../lib/sort";
 import { parseProjectScope } from "./projects.overview";
 import {
+  analyzeProjectCase,
   listProjectEvidence, fileProjectEvidence, updateProjectEvidence, prepareEvidenceExport,
   getProjectsOverview,
   getProjectSummaries,
@@ -72,6 +74,56 @@ function evidenceActor(res: Response, projectId: string) {
     userEmail: res.locals.userEmail as string | undefined,
   };
 }
+const caseRequest: z.ZodType<CaseAnalysisRequest> = z.strictObject({
+  mode: z.enum(["analysis", "references"]),
+  model: z.string().trim().min(1).max(250).optional(),
+  items: z.array(z.strictObject({
+    id: z.uuid(),
+    updated_at: z.iso.datetime({ offset: true }),
+  })).max(24),
+  focus: z.string().trim().max(2000).optional(),
+  as_of: z.iso.date().optional(),
+  draft: z.discriminatedUnion("kind", [
+    z.strictObject({ kind: z.literal("text"), text: z.string().trim().min(1).max(40000) }),
+    z.strictObject({
+      kind: z.literal("file"),
+      document_id: z.uuid(),
+      version_id: z.uuid(),
+      content_sha256: z.string().regex(/^[a-f0-9]{64}$/i).nullish(),
+    }),
+  ]).optional(),
+}).refine((value) => value.mode === "references" ? !!value.draft : value.items.length > 0);
+
+projectsRouter.post(
+  "/:projectId/case-analysis",
+  requireAuth,
+  requireMfaIfEnrolled,
+  asyncRoute(async (req, res) => {
+    const parsed = caseRequest.safeParse(req.body);
+    if (!parsed.success)
+      return void res.status(422).json({ detail: "Check the selected evidence, draft and date." });
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    res.once("close", cancel);
+    try {
+      const result = await analyzeProjectCase(
+        createServerSupabase(),
+        evidenceActor(res, req.params.projectId),
+        parsed.data,
+        controller.signal,
+      );
+      if (res.destroyed) return;
+      if (!result.ok) return sendServiceFailure(res, result);
+      res.setHeader("Cache-Control", "private, no-store");
+      res.json(result.data);
+    } catch (error) {
+      if (!controller.signal.aborted) throw error;
+    } finally {
+      res.off("close", cancel);
+    }
+  }),
+);
+
 projectsRouter.get(
   "/:projectId/evidence",
   requireAuth,

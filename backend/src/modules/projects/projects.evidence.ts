@@ -51,7 +51,7 @@ function publicEntry(
 }
 
 // Scope the pinned document and its edition to this project in the same
-// read as the notes. Only the download service needs the private source.
+// read as the notes. Storage paths stay private to export and case analysis.
 export async function loadEvidenceEntries(db: Db, actor: EvidenceActor) {
   const access = await checkProjectAccess(
     actor.projectId,
@@ -70,13 +70,19 @@ export async function loadEvidenceEntries(db: Db, actor: EvidenceActor) {
   return {
     ok: true as const,
     canEdit: can(access.projectRole, "docs.organize"),
+    canAnalyze: can(access.projectRole, "content.edit"),
+    orgId: access.project.org_id,
     entries: rows.sort((a, b) => a.number - b.number).map((row) => ({
       item: publicEntry(row, actor.projectId),
       storagePath: row.version?.storage_path,
-      hash: row.filed_sha256 ?? row.version?.content_sha256,
+      hash: row.filed_sha256 ?? row.version?.content_sha256 ?? null,
     })),
   };
 }
+
+export type EvidenceEntry = Extract<
+  Awaited<ReturnType<typeof loadEvidenceEntries>>, { ok: true }
+>["entries"][number];
 
 export async function listProjectEvidence(
   db: Db,

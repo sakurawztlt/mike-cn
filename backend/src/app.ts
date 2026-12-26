@@ -273,6 +273,7 @@ app.post("/word-chat", chatLimiter);
 // so the smaller limit wins for this path.
 app.post(TOOL_RESULT_PATH, toolResultLimiter, express.json({ limit: "2mb" }));
 app.post("/projects/:projectId/chat", chatLimiter);
+app.post("/projects/:projectId/case-analysis", chatLimiter);
 app.post("/tabular-review/:reviewId/chat", chatLimiter);
 app.post("/tabular-review/:reviewId/generate", chatLimiter);
 // A playbook review is one large model call (or a tool loop when the playbook

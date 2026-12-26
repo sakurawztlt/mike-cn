@@ -816,3 +816,80 @@ export type ProjectEvidenceExport = {
   include_originals?: boolean;
   items: Pick<ProjectEvidenceItem, "id" | "updated_at" | "availability">[];
 };
+
+export type CaseAnalysisRequest = {
+  mode: "analysis" | "references";
+  model?: string;
+  items: Pick<ProjectEvidenceItem, "id" | "updated_at">[];
+  focus?: string;
+  as_of?: string;
+  draft?:
+    | { kind: "text"; text: string }
+    | { kind: "file"; document_id: string; version_id: string; content_sha256?: string | null };
+};
+
+export type CaseSource = Pick<ProjectEvidenceItem, "id" | "number" | "filename" | "version_number" | "locator"> & {
+  input: "text" | "visual" | "mixed";
+};
+export type CaseCitation = {
+  number: number;
+  match: "text" | "visual" | "unmatched";
+  quote?: string;
+  page?: number;
+};
+export type CaseAuthority = {
+  law: string;
+  article: string;
+  source?: {
+    title: string;
+    url: string;
+    text: string;
+    effective_at: string | null;
+    status: string;
+    amendments: { title: string; url: string }[];
+  };
+};
+export type CaseReference =
+  | { kind: "law"; authority: CaseAuthority }
+  | { kind: "invalid_date"; literal: string }
+  | { kind: "calculation"; literal: string; expected: string; matches: boolean }
+  | { kind: "evidence"; number: number; status: "absent" | "unavailable" | "filed"; item_id?: string; filename?: string; version_number?: number | null };
+
+export type CaseCheck = "amount" | "date" | "law" | "evidence";
+export type CaseReview = {
+  checked: CaseCheck[];
+  timeline: {
+    date: string | null;
+    date_matched: boolean;
+    fact: string;
+    status: "recorded" | "alleged" | "disputed" | "uncertain";
+    citations: CaseCitation[];
+  }[];
+  issues: {
+    question: string;
+    claim: string;
+    defense: string;
+    gaps: string[];
+    next_step: string;
+    citations: CaseCitation[];
+    authorities: CaseAuthority[];
+  }[];
+  findings: {
+    category: CaseCheck | "other";
+    passage: string | null;
+    problem: string;
+    suggestion: string;
+    citations: CaseCitation[];
+    authorities: CaseAuthority[];
+  }[];
+};
+
+export type CaseAnalysisReport = CaseReview & {
+  mode: CaseAnalysisRequest["mode"];
+  created_at: string;
+  as_of?: string;
+  draft?: { filename?: string; version_number?: number | null; visual: boolean };
+  sources: CaseSource[];
+  references: CaseReference[];
+  word_base64: string;
+};

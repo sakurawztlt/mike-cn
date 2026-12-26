@@ -61,3 +61,4 @@ export { deleteProjectsByIds } from "./projects.lifecycle";
 export { buildProjectExportManifest, projectManifestFilename } from "./projects.export";
 export { listProjectEvidence, readEvidenceForProjectChat, fileProjectEvidence, updateProjectEvidence, evidenceLink } from './projects.evidence';
 export { prepareEvidenceExport } from './projects.evidenceExport';
+export { analyzeProjectCase } from "./projects.caseAnalysis";

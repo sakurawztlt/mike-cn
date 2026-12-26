@@ -185,7 +185,7 @@ export function splitLawArticle(reference: string) {
 // Index both spellings independently so mixed identifiers retain the exact
 // inserted article. Converting just Arabic components avoids guessing the
 // meaning of malformed Chinese numerals or accidentally matching the base article.
-function chineseArticleNumeral(value: string) {
+export function chineseArticleNumeral(value: string) {
   if (!/^\d+$/u.test(value)) return value;
   const n = Number(value);
   if (!Number.isInteger(n) || n < 1 || n > 9999) return value;
