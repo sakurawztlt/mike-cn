@@ -20,12 +20,14 @@ export type CaseFile = {
   hash: string | null;
   filename: string;
   version: number | null;
+  savedAt?: string;
 };
 
 export type Material = {
   text: string;
   pageStarts?: number[];
   media?: LlmToolMedia;
+  incomplete?: boolean;
 };
 
 export type ReadEvidence = { source: CaseSource; material: Material };
@@ -39,7 +41,7 @@ export async function loadCaseDraft(
   const result = await db
     .from("document_versions")
     .select(
-      "id,filename,file_type,version_number,storage_path,content_sha256,document:documents!document_versions_document_id_fkey!inner(project_id,archived_at,current_version_id)",
+      "id,filename,file_type,version_number,storage_path,content_sha256,created_at,document:documents!document_versions_document_id_fkey!inner(project_id,archived_at,current_version_id)",
     )
     .eq("document_id", draft.document_id)
     .eq("id", draft.version_id)
@@ -71,6 +73,7 @@ export async function loadCaseDraft(
     hash: row.content_sha256,
     filename: row.filename,
     version: row.version_number,
+    savedAt: row.created_at,
   });
 }
 
@@ -88,6 +91,7 @@ export async function readCaseMaterial(
   model: string | undefined,
   budget: VisualReadBudget,
   signal: AbortSignal,
+  purpose: "analysis" | "comparison" = "analysis",
 ): Promise<ServiceResult<Material>> {
   signal.throwIfAborted();
   const image = rasterDocumentContentType(file.fileType);
@@ -109,6 +113,7 @@ export async function readCaseMaterial(
     return ok({ text: "", media: photo.media });
   }
   const raw = await downloadWithinLimit(file.path, 32 * 1024 * 1024, signal);
+  if (!raw && purpose === "comparison") return ok({ text: "", incomplete: true });
   if (!raw) return failure("validation", "A source exceeds 32 MB. Split it before analysis.");
   if (file.hash && contentSha256(raw) !== file.hash) return changed();
   const bytes = Uint8Array.from(raw).buffer;
@@ -116,6 +121,7 @@ export async function readCaseMaterial(
     const view = await withExtractionRequest((extract) => extract("pdfChatView", bytes));
     if (!view.pageCount) return unreadable();
     if (!view.notice) return ok({ text: view.text, pageStarts: view.pageStarts });
+    if (purpose === "comparison") return ok({ text: "", incomplete: true });
     if (!model)
       return failure(
         "validation",
@@ -137,9 +143,11 @@ export async function readCaseMaterial(
     if ("error" in scan) return failure("validation", scan.error);
     return ok({ text: view.text, pageStarts: view.pageStarts, media: scan.media });
   }
-  const { text } = await withExtractionRequest((extract) =>
+  const { text, textlessPageCount } = await withExtractionRequest((extract) =>
     extract("documentText", bytes, { fileType: file.fileType }),
   );
+  if (purpose === "comparison" && (textlessPageCount || !text.trim()))
+    return ok({ text: "", incomplete: true });
   return text.trim() ? ok({ text }) : unreadable();
 }
 

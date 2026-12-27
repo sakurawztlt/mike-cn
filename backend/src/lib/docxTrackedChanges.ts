@@ -6,7 +6,7 @@
  * replacements. `resolveTrackedChange` accepts or rejects one change by
  * its `w:id`, producing a new .docx with only that change collapsed.
  *
- * Only text inside `<w:p><w:r><w:t>` is considered. Headers, footers,
+ * Body runs include visible hyperlink labels. Headers, footers,
  * comments, footnotes are left alone. Pre-existing tracked changes in the
  * paragraph are presented to the matcher in *accepted view*: w:ins runs are
  * treated as normal text, w:del wrappers are invisible. When a new edit's
@@ -16,6 +16,7 @@
 
 import JSZip from "jszip";
 import { XMLParser, XMLBuilder } from "fast-xml-parser";
+import { readZipEntryBounded } from "./docxpackagevalidation";
 
 // ---------------------------------------------------------------------------
 // JSZip path helpers
@@ -186,6 +187,7 @@ function cloneNode<T>(n: T): T {
 
 interface RunSlot {
     childIndex: number;         // index in paragraph.children
+    hyperlink?: XNode;
     rPr: XNode | null;          // reference (not cloned)
     /**
      * Per-w:t info. Slots preserve the relative order of the run's textual
@@ -218,7 +220,7 @@ function flattenParagraph(paraChildren: XNode[]): Flattened {
     const runs: RunSlot[] = [];
     let paraText = "";
 
-    const processRun = (rEl: XNode, topChildIdx: number) => {
+    const processRun = (rEl: XNode, topChildIdx: number, hyperlink?: XNode) => {
         const rKids = elChildren(rEl);
         let rPr: XNode | null = null;
         const textNodes: RunSlot["textNodes"] = [];
@@ -239,24 +241,20 @@ function flattenParagraph(paraChildren: XNode[]): Flattened {
             }
             // other run children (w:tab, w:br, w:sym, …) are left alone
         }
-        runs.push({ childIndex: topChildIdx, rPr, textNodes });
+        runs.push({ childIndex: topChildIdx, rPr, textNodes, hyperlink });
     };
 
-    for (let ci = 0; ci < paraChildren.length; ci++) {
-        const child = paraChildren[ci];
+    const collect = (child: XNode, ci: number, hyperlink?: XNode) => {
         const name = elName(child);
         if (name === "w:r") {
-            processRun(child, ci);
-        } else if (name === "w:ins") {
-            // Accepted view: include inner runs as if bare. childIndex points
-            // at the w:ins wrapper so reconstruction can drop the wrapper
-            // whole when a new edit touches any of these runs.
-            for (const inner of elChildren(child)) {
-                if (elName(inner) === "w:r") processRun(inner, ci);
-            }
+            processRun(child, ci, hyperlink);
+        } else if (name === "w:ins" || name === "w:hyperlink") {
+            const link = name === "w:hyperlink" ? child : hyperlink;
+            for (const inner of elChildren(child)) collect(inner, ci, link);
         }
         // w:del: skip entirely — accepted view excludes deleted text.
-    }
+    };
+    paraChildren.forEach((child, index) => collect(child, index));
 
     return { paraText, runs };
 }
@@ -291,6 +289,7 @@ interface PlannedChange {
     deleteEnd: number;            // paragraph text offset (exclusive); may equal start
     deletedText: string;          // substring of paraText in [start, end)
     insertedText: string;         // may be empty
+    hyperlink?: XNode;
     contextBefore: string;
     contextAfter: string;
     reason?: string;
@@ -354,7 +353,9 @@ function reconstructParagraph(
         // Also include the run to the left/right of a pure insertion so we
         // can inherit its rPr.
         if (p.deleteStart === p.deleteEnd && p.deleteStart < flat.paraText.length) {
-            const r = charRun[p.deleteStart];
+            const next = charRun[p.deleteStart];
+            const r = p.hyperlink && flat.runs[next].hyperlink !== p.hyperlink
+                ? charRun[p.deleteStart - 1] : next;
             if (r < firstRunIdx) firstRunIdx = r;
             if (r > lastRunIdx) lastRunIdx = r;
         } else if (p.deleteStart === p.deleteEnd && p.deleteStart > 0) {
@@ -371,8 +372,16 @@ function reconstructParagraph(
     // Child-index range in paragraph.children we are going to replace.
     const startChildIdx = flat.runs[firstRunIdx].childIndex;
     const endChildIdx = flat.runs[lastRunIdx].childIndex;
+    // Replacing a wrapper drops all of its runs. Retain the parts outside
+    // the edit too, including split or formatted labels.
+    while (firstRunIdx > 0 && flat.runs[firstRunIdx - 1].childIndex === startChildIdx)
+        firstRunIdx--;
+    while (flat.runs[lastRunIdx + 1]?.childIndex === endChildIdx)
+        lastRunIdx++;
 
     // Paragraph-text range that this run span covers.
+    while (firstRunIdx < lastRunIdx && !flat.runs[firstRunIdx].textNodes.length) firstRunIdx++;
+    while (lastRunIdx > firstRunIdx && !flat.runs[lastRunIdx].textNodes.length) lastRunIdx--;
     const firstRun = flat.runs[firstRunIdx];
     const lastRun = flat.runs[lastRunIdx];
     const spanStart =
@@ -384,6 +393,22 @@ function reconstructParagraph(
 
     // Walk [spanStart, spanEnd) in paraText, producing a new children array.
     const newRunGroup: XNode[] = [];
+    const editedLinks = new Set(plan.map((change) => change.hyperlink));
+    let previousLink: XNode | undefined;
+    const emit = (hyperlink: XNode | undefined, node: XNode) => {
+        if (hyperlink && !editedLinks.has(hyperlink)) {
+            // Separate edits on either side must not accept revisions or drop
+            // bookmarks within a link the caller never touched.
+            if (previousLink !== hyperlink) newRunGroup.push(hyperlink);
+            previousLink = hyperlink;
+            return;
+        }
+        if (hyperlink && hyperlink !== previousLink)
+            newRunGroup.push({ ...hyperlink, "w:hyperlink": [] });
+        previousLink = hyperlink;
+        if (hyperlink) elChildren(newRunGroup[newRunGroup.length - 1]).push(node);
+        else newRunGroup.push(node);
+    };
 
     // Helper: get the rPr for the run containing paragraph offset `pos`
     // (clamped to the touched span). Used to inherit formatting for
@@ -414,7 +439,7 @@ function reconstructParagraph(
             const slot = flat.runs[runIdx];
             const rPr = slot.rPr;
             const slice = flat.paraText.slice(i, j);
-            newRunGroup.push(buildRun(rPr, slice, "w:t"));
+            emit(slot.hyperlink, buildRun(rPr, slice, "w:t"));
             i = j;
         }
     };
@@ -440,7 +465,7 @@ function reconstructParagraph(
             inner.push(buildRun(slot.rPr, slice, "w:delText"));
             i = j;
         }
-        newRunGroup.push(
+        emit(flat.runs[charRun[a]].hyperlink,
             makeEl("w:del", inner, {
                 "w:id": wId,
                 "w:author": author,
@@ -450,11 +475,12 @@ function reconstructParagraph(
     };
 
     // Emit a w:ins at position `pos` inheriting rPr from there.
-    const emitIns = (pos: number, text: string, wId: string) => {
+    const emitIns = (pos: number, text: string, wId: string, hyperlink?: XNode) => {
         if (!text) return;
-        const rPr = rPrForPos(pos === spanEnd ? pos - 1 : pos);
+        const anchor = pos === spanEnd ? pos - 1 : pos;
+        const rPr = rPrForPos(anchor);
         const run = buildRun(rPr, text, "w:t");
-        newRunGroup.push(
+        emit(hyperlink,
             makeEl("w:ins", [run], {
                 "w:id": wId,
                 "w:author": author,
@@ -468,7 +494,7 @@ function reconstructParagraph(
         // Untouched slice before this edit
         emitNormal(cursor, p.deleteStart);
         // Insertion fires at the edit boundary
-        if (p.insertedText) emitIns(p.deleteStart, p.insertedText, p.insWId!);
+        if (p.insertedText) emitIns(p.deleteStart, p.insertedText, p.insWId!, p.hyperlink);
         // Deletion wraps the span
         if (p.deleteEnd > p.deleteStart)
             emitDel(p.deleteStart, p.deleteEnd, p.delWId!);
@@ -713,9 +739,12 @@ function maxTrackedId(doc: XNode[]): number {
  */
 export async function extractDocxBodyText(bytes: Buffer): Promise<string> {
     const zip = await JSZip.loadAsync(bytes);
-    const docXmlFile = getZipEntry(zip, "word/document.xml");
-    if (!docXmlFile) return "";
-    const docXmlRaw = await docXmlFile.async("string");
+    const file = getZipEntry(zip, "word/document.xml");
+    if (!file) return "";
+    return bodyText(await file.async("string"));
+}
+
+function bodyText(docXmlRaw: string, linkedLabels?: Map<XNode, string>): string {
     const parser = createParser();
     const tree = parser.parse(docXmlRaw) as XNode[];
     const bodyChildren = findBody(tree);
@@ -729,6 +758,17 @@ export async function extractDocxBodyText(bytes: Buffer): Promise<string> {
             if (name === "w:p") {
                 const flat = flattenParagraph(elChildren(n));
                 lines.push(flat.paraText);
+                if (linkedLabels) {
+                    for (const run of flat.runs) {
+                        if (!run.hyperlink) continue;
+                        // One relationship may be reused by several displayed
+                        // links. Check each label separately, joining split runs.
+                        if (linkedLabels.size >= 4096 && !linkedLabels.has(run.hyperlink))
+                            throw new Error("report_link_limit");
+                        const label = (linkedLabels.get(run.hyperlink) ?? "") + run.textNodes.map((node) => node.text).join("");
+                        linkedLabels.set(run.hyperlink, label.slice(0, 96));
+                    }
+                }
             } else if (
                 name === "w:tbl" ||
                 name === "w:tr" ||
@@ -742,6 +782,41 @@ export async function extractDocxBodyText(bytes: Buffer): Promise<string> {
     };
     collect(bodyChildren);
     return lines.join("\n");
+}
+
+/** Read only displayed labels and their relationship targets. Never resolve a
+ * link over the network. The project service checks the destination and scope. */
+export async function extractReportOutline(bytes: ArrayBuffer) {
+    const zip = await JSZip.loadAsync(bytes);
+    const file = getZipEntry(zip, "word/document.xml");
+    const relationships = getZipEntry(zip, "word/_rels/document.xml.rels");
+    if (!file) throw new Error("missing_report_document");
+    const xml = await readZipEntryBounded(file, 8 * 1024 * 1024);
+    const rels = relationships ? await readZipEntryBounded(relationships, 1024 * 1024) : "";
+    if (/<!DOCTYPE\b/i.test(xml) || /<!DOCTYPE\b/i.test(rels)) throw new Error("invalid_report_xml");
+    const labels = new Map<XNode, string>();
+    const text = bodyText(xml, labels);
+    const targets = new Map<string, string>();
+    const tree = rels ? createParser().parse(rels) as XNode[] : [];
+    const root = tree.find((node) => elName(node) === "Relationships");
+    for (const rel of elChildren(root)) {
+        if (elName(rel) !== "Relationship") continue;
+        const attrs = elAttrs(rel);
+        const id = attrs["@_Id"];
+        if (!id) continue;
+        const valid = !targets.has(id) && attrs["@_TargetMode"] === "External" && attrs["@_Type"]?.endsWith("/hyperlink");
+        targets.set(id, valid ? attrs["@_Target"] : "");
+    }
+    const links: { number: number; href: string }[] = [];
+    for (const [link, label] of labels) {
+        const number = /^证据\s*(\d{1,9})(?!\d)/u.exec(label)?.[1];
+        if (!number) continue;
+        // Retain broken evidence links so the reviewer cannot silently drop
+        // a source from the next selection.
+        const href = targets.get(elAttrs(link)["@_r:id"]) ?? "";
+        links.push({ number: Number(number), href: href.length <= 2048 ? href : "" });
+    }
+    return { text, links };
 }
 
 /**
@@ -957,7 +1032,31 @@ export async function applyTrackedEdits(
         );
         const minStart = findStart + leadingEq;
         const minEnd = minStart + deleted.length;
-        void findEnd;
+
+        // A replacement spanning linked and plain text has no unambiguous
+        // URL for its new wording. Keep both sides intact for separate edits.
+        const flat = paragraphs[paraIdx].flat;
+        let hyperlink: XNode | undefined;
+        if (flat.runs.some((run) => run.hyperlink)) {
+            const { charRun } = charMaps(flat);
+            if (minEnd > minStart) {
+                const first = charRun[minStart];
+                const last = charRun[minEnd - 1];
+                hyperlink = flat.runs[first].hyperlink;
+                if (flat.runs.slice(first, last + 1).some((run) => run.hyperlink !== hyperlink)) {
+                    errors.push({ index: editIdx, reason: "Split this edit at the hyperlink boundary." });
+                    continue;
+                }
+            } else {
+                const left = flat.runs[charRun[minStart - 1]]?.hyperlink;
+                const right = flat.runs[charRun[minStart]]?.hyperlink;
+                // Keep extensions of a matched label inside it. A standalone
+                // insertion just outside a link must not acquire its URL.
+                if (left === right) hyperlink = left;
+                else if (findStart < minStart && minStart === findEnd) hyperlink = left;
+                else if (minStart === findStart && minStart < findEnd) hyperlink = right;
+            }
+        }
 
         const changeId = `mike-${editIdx}-${Date.now()}`;
         const plan: PlannedChange = {
@@ -966,6 +1065,7 @@ export async function applyTrackedEdits(
             deleteEnd: minEnd,
             deletedText: deleted,
             insertedText: inserted,
+            hyperlink,
             contextBefore: edit.context_before ?? "",
             contextAfter: edit.context_after ?? "",
             reason: edit.reason,

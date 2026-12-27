@@ -53,6 +53,16 @@ function Authority({ item }: { item: CaseAuthority }) {
             <summary className="cursor-pointer font-medium">
                 {label} · {t("View provision")}
             </summary>
+            <ProvisionText source={source} />
+        </details>
+    );
+}
+
+export function ProvisionText({ source }: { source?: CaseAuthority["source"] }) {
+    const t = useUiText();
+    if (!source) return <p className="text-destructive">{t("No matching provision found")}</p>;
+    return (
+        <>
             <p className="text-muted-foreground">
                 {source.effective_at && t("Effective {0}", source.effective_at) + " · "}
                 {t(source.status)}
@@ -83,7 +93,7 @@ function Authority({ item }: { item: CaseAuthority }) {
                     {t("Related decision")} · {amendment.title}
                 </a>
             ))}
-        </details>
+        </>
     );
 }
 
@@ -197,7 +207,7 @@ export function CaseReport({
     const full = report.mode === "analysis";
     const [view, setView] = useState<View>(full ? "timeline" : "references");
     const [saving, setSaving] = useState(false);
-    const [saved, setSaved] = useState("");
+    const [saved, setSaved] = useState<{ id: string; filename: string } | null>(null);
     const [error, setError] = useState("");
     const title = useRef<HTMLHeadingElement>(null);
     useEffect(() => {
@@ -221,7 +231,7 @@ export function CaseReport({
         setError("");
         try {
             const document = await uploadProjectDocument(projectId, reportFile(report));
-            setSaved(document.filename);
+            setSaved({ id: document.id, filename: document.filename });
             setProject((current) => {
                 if (
                     current?.id !== projectId ||
@@ -293,11 +303,21 @@ export function CaseReport({
                 </p>
             )}
             <p role="status" className="text-muted-foreground">
-                {saved
-                    ? t("Saved as {0}", saved)
-                    : t(
-                          "This report is temporary. Save it to the project for the team or download a copy.",
-                      )}
+                {saved ? (
+                    <a
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="underline underline-offset-4"
+                        href={`/projects/${encodeURIComponent(projectId)}/evidence?view=reports&report=${encodeURIComponent(saved.id)}`}
+                    >
+                        {t("Saved as {0}", saved.filename)}
+                        <ExternalLink aria-hidden className="ml-1 inline size-3.5" />
+                    </a>
+                ) : (
+                    t(
+                        "This report is temporary. Save it to the project for the team or download a copy.",
+                    )
+                )}
             </p>
             {full && (
                 <div

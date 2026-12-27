@@ -4,7 +4,14 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import type { ProjectEvidenceDirectory, ProjectEvidenceItem } from "@mike/contracts";
 import { PillButtonUI, TabPillButtonUI, TextButtonUI } from "@mike/ui";
-import { ArrowLeft, Download, ListChecks } from "lucide-react";
+import { ArrowLeft, ArrowLeftRight, Download, History, ListChecks } from "lucide-react";
+import { EvidenceComparisonView } from "@/app/components/projects/EvidenceComparisonView";
+import { comparisonUrl } from "@/app/components/projects/evidenceComparison";
+import {
+    SavedCaseReports,
+    SavedReportReader,
+    reusableSources,
+} from "@/app/components/projects/SavedCaseReports";
 import { ProjectCaseAnalysis } from "@/app/components/projects/ProjectCaseAnalysis";
 import { SearchBar } from "@/app/components/ui/search-bar";
 import { useUiText } from "@/app/i18n/uiLanguage";
@@ -34,12 +41,29 @@ function EvidenceDirectory({ id }: { id: string }) {
     const itemId = params.get("item");
     const page = Number(params.get("page"));
     const analysis = !itemId && params.get("view") === "analysis";
+    const compare = !itemId && params.get("view") === "compare";
+    const reports = !itemId && params.get("view") === "reports";
+    const directory = !itemId && !analysis && !compare && !reports;
+    const title = analysis
+        ? "Case analysis"
+        : compare
+          ? "Compare editions"
+          : reports
+            ? "Saved reports"
+            : "Evidence directory";
     const workspace = useProjectWorkspace();
     const documents = workspace.project?.id === id ? (workspace.project.documents ?? []) : [];
     const [data, setData] = useState<ProjectEvidenceDirectory | null>(null);
     const [revision, setRevision] = useState(0);
     const [error, setError] = useState("");
     const [filed, setFiled] = useState<{ id: string; number: number } | null>(null);
+    const fromReport = params.get("fromReport");
+    const source = documents.find(
+        (doc) =>
+            doc.id === fromReport &&
+            doc.current_version_id &&
+            doc.current_version_id === params.get("edition"),
+    );
     const [target, setTarget] = useState<EvidenceTarget | null>(null);
     const [remove, setRemove] = useState<ProjectEvidenceItem | null>(null);
     const [removing, setRemoving] = useState(false);
@@ -54,16 +78,16 @@ function EvidenceDirectory({ id }: { id: string }) {
     const lastViewed = useRef<string | null>(null);
     const section = useRef<HTMLElement>(null);
     useEffect(() => {
+        if (!directory && section.current) section.current.scrollTop = 0;
         if (itemId) {
             lastViewed.current = itemId;
-            if (section.current) section.current.scrollTop = 0;
         } else if (lastViewed.current) {
             const link = document.getElementById(`evidence-${lastViewed.current}`);
             link?.focus({ preventScroll: true });
             link?.scrollIntoView({ block: "nearest" });
             lastViewed.current = null;
         }
-    }, [itemId, analysis]);
+    }, [itemId, directory, analysis, reports, compare]);
     useEffect(() => {
         let active = true;
         getProjectEvidence(id)
@@ -82,29 +106,44 @@ function EvidenceDirectory({ id }: { id: string }) {
         };
     }, [id, revision]);
     const selected = data?.items.find((e) => e.id === itemId);
+    const available = data?.items.filter((item) => item.availability === "available") ?? [];
+    const canCompare =
+        available.length > 1 ||
+        available.some(
+            (item) => item.current_version_id && item.current_version_id !== item.version_id,
+        );
     const originalUrl = (entryId: string) => `${base}?item=${encodeURIComponent(entryId)}`;
     return (
         <section
             ref={section}
             className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-auto px-4 pb-6 sm:px-7"
-            aria-label={t(analysis ? "Case analysis" : "Evidence directory")}
+            aria-label={t(title)}
         >
             <header className="my-4 flex flex-wrap items-center justify-between gap-2">
                 <div className="min-w-0">
-                    <h1 className="font-serif text-2xl">
-                        {t(analysis ? "Case analysis" : "Evidence directory")}
-                    </h1>
+                    <h1 className="font-serif text-2xl">{t(title)}</h1>
                     {workspace.project?.id === id && (
                         <p className="mt-1 text-sm wrap-anywhere text-muted-foreground">
                             {workspace.project.name}
                         </p>
                     )}
                 </div>
+                {analysis && (
+                    <Link
+                        href={`${base}?view=reports`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 py-1 text-sm underline underline-offset-4 sm:ml-auto"
+                    >
+                        <History aria-hidden className="size-4" />
+                        {t("Saved reports")}
+                    </Link>
+                )}
                 <Link
-                    href={itemId || analysis ? base : `/projects/${id}`}
+                    href={directory ? `/projects/${id}` : base}
                     className="inline-flex items-center gap-1 py-1 text-sm underline underline-offset-4"
                     onNavigate={
-                        itemId || analysis
+                        !directory
                             ? (e) => {
                                   e.preventDefault();
                                   window.history.replaceState(null, "", base);
@@ -113,7 +152,7 @@ function EvidenceDirectory({ id }: { id: string }) {
                     }
                 >
                     <ArrowLeft aria-hidden className="size-4" />
-                    {t(itemId || analysis ? "Back to evidence" : "Project files")}
+                    {t(directory ? "Project files" : "Back to evidence")}
                 </Link>
             </header>
             {error && (
@@ -125,6 +164,46 @@ function EvidenceDirectory({ id }: { id: string }) {
                 </p>
             )}
             {!data && !error && <p role="status">{t("Loading…")}</p>}
+            {data &&
+                reports &&
+                (workspace.projectLoading ? (
+                    <p role="status">{t("Loading…")}</p>
+                ) : (
+                    <SavedCaseReports
+                        projectId={id}
+                        reportId={params.get("report")}
+                        documents={documents}
+                        items={data.items}
+                        refresh={() => window.location.reload()}
+                        onReuse={
+                            data.can_edit
+                                ? (file) => {
+                                      if (!file.current_version_id) return;
+                                      const next = new URLSearchParams({
+                                          view: "analysis",
+                                          fromReport: file.id,
+                                          edition: file.current_version_id,
+                                      });
+                                      window.history.pushState(null, "", `${base}?${next}`);
+                                  }
+                                : undefined
+                        }
+                    />
+                ))}
+            {data &&
+                compare &&
+                (workspace.projectLoading ? (
+                    <p role="status">{t("Loading…")}</p>
+                ) : (
+                    <EvidenceComparisonView
+                        projectId={id}
+                        documents={documents}
+                        items={data.items}
+                        beforeId={params.get("before")}
+                        afterId={params.get("after")}
+                        refresh={() => window.location.reload()}
+                    />
+                ))}
             {data &&
                 itemId &&
                 (selected ? (
@@ -146,7 +225,34 @@ function EvidenceDirectory({ id }: { id: string }) {
                 ))}
             {data &&
                 analysis &&
-                (data.can_edit ? (
+                (!data.can_edit ? (
+                    <p role="status">{t("Edit access is required to analyze this case.")}</p>
+                ) : fromReport && workspace.projectLoading ? (
+                    <p role="status">{t("Loading…")}</p>
+                ) : fromReport && !source ? (
+                    <p role="alert">
+                        {t(
+                            "The original report changed or was removed. Open Saved reports to choose an edition.",
+                        )}
+                    </p>
+                ) : source ? (
+                    <SavedReportReader
+                        key={source.id + source.current_version_id}
+                        projectId={id}
+                        file={source}
+                    >
+                        {(review) => (
+                            <ProjectCaseAnalysis
+                                projectId={id}
+                                items={data.items}
+                                documents={documents}
+                                initialSelection={reusableSources(review)}
+                                initialLawDate={review.as_of}
+                                onDirectoryLoaded={setData}
+                            />
+                        )}
+                    </SavedReportReader>
+                ) : (
                     <ProjectCaseAnalysis
                         projectId={id}
                         items={data.items}
@@ -154,10 +260,8 @@ function EvidenceDirectory({ id }: { id: string }) {
                         documents={documents}
                         onDirectoryLoaded={setData}
                     />
-                ) : (
-                    <p role="status">{t("Edit access is required to analyze this case.")}</p>
                 ))}
-            {data && !itemId && !analysis && (
+            {data && directory && (
                 <>
                     <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
                         {data.can_edit && documents.length > 0 && (
@@ -167,30 +271,53 @@ function EvidenceDirectory({ id }: { id: string }) {
                                 onOpen={setTarget}
                             />
                         )}
-                        {data.can_edit && (
+                        <div className="grid w-full grid-cols-2 gap-2 sm:ml-auto sm:flex sm:w-auto sm:flex-wrap sm:items-center max-sm:[&_button]:h-auto max-sm:[&_button]:min-h-9 max-sm:[&_button]:px-2 max-sm:[&_button]:text-xs">
                             <PillButtonUI
                                 tone="white"
                                 size="normal"
-                                className="sm:ml-auto"
                                 onClick={() =>
-                                    window.history.pushState(null, "", `${base}?view=analysis`)
+                                    window.history.pushState(null, "", `${base}?view=reports`)
                                 }
                             >
-                                <ListChecks aria-hidden className="size-4" />
-                                {t("Case analysis")}
+                                <History aria-hidden className="size-4" />
+                                {t("Saved reports")}
                             </PillButtonUI>
-                        )}
-                        {data.items.length > 0 && (
-                            <PillButtonUI
-                                tone="black"
-                                size="normal"
-                                disabled={!visible.length}
-                                onClick={() => setExportItems(visible)}
-                            >
-                                <Download aria-hidden className="size-4" />
-                                {t("Export evidence ({0})", visible.length)}
-                            </PillButtonUI>
-                        )}
+                            {canCompare && (
+                                <PillButtonUI
+                                    tone="white"
+                                    size="normal"
+                                    onClick={() =>
+                                        window.history.pushState(null, "", comparisonUrl(id))
+                                    }
+                                >
+                                    <ArrowLeftRight aria-hidden className="size-4" />
+                                    {t("Compare editions")}
+                                </PillButtonUI>
+                            )}
+                            {data.can_edit && (
+                                <PillButtonUI
+                                    tone="white"
+                                    size="normal"
+                                    onClick={() =>
+                                        window.history.pushState(null, "", `${base}?view=analysis`)
+                                    }
+                                >
+                                    <ListChecks aria-hidden className="size-4" />
+                                    {t("Case analysis")}
+                                </PillButtonUI>
+                            )}
+                            {data.items.length > 0 && (
+                                <PillButtonUI
+                                    tone="black"
+                                    size="normal"
+                                    disabled={!visible.length}
+                                    onClick={() => setExportItems(visible)}
+                                >
+                                    <Download aria-hidden className="size-4" />
+                                    {t("Export evidence ({0})", visible.length)}
+                                </PillButtonUI>
+                            )}
+                        </div>
                     </div>
                     {filed && data.items.some((e) => e.id === filed.id) && (
                         <p role="status" className="mb-3 text-sm">
@@ -282,6 +409,21 @@ function EvidenceDirectory({ id }: { id: string }) {
                                             </span>
                                         </Link>
                                         <EvidenceNotes item={entry} />
+                                        {entry.current_version_id &&
+                                            entry.version_id !== entry.current_version_id &&
+                                            entry.availability === "available" && (
+                                                <Link
+                                                    href={comparisonUrl(id, entry.id, "current")}
+                                                    prefetch={false}
+                                                    className="inline-flex items-center gap-1 text-sm font-medium underline underline-offset-4"
+                                                >
+                                                    <ArrowLeftRight
+                                                        aria-hidden
+                                                        className="size-3.5"
+                                                    />
+                                                    {t("Compare with current edition")}
+                                                </Link>
+                                            )}
                                     </div>
                                     {data.can_edit && (
                                         <div

@@ -9,7 +9,7 @@ import type { Document } from "../shared/types";
 import type { EvidenceTarget } from "./EvidenceDialog";
 
 const selectClass =
-  "max-w-full rounded border border-input bg-background px-2 py-1.5 text-base sm:max-w-64 sm:text-sm focus-visible:outline-2 focus-visible:outline-ring";
+  "w-full min-w-0 max-w-full rounded border border-input bg-background px-2 py-1.5 text-base sm:max-w-64 sm:text-sm focus-visible:outline-2 focus-visible:outline-ring";
 type PickerProps = {
   items: ProjectEvidenceItem[];
   onOpen: (target: EvidenceTarget) => void;
@@ -24,8 +24,8 @@ export function EvidenceFilePicker({
   const [id, setId] = useState("");
   const source = documents.find((doc) => doc.id === id);
   return (
-    <div className="flex min-w-0 max-w-full flex-wrap items-end gap-3">
-      <label className="grid min-w-0 gap-1 text-sm">
+    <div className="flex w-full min-w-0 max-w-full flex-wrap items-end gap-3 sm:w-auto">
+      <label className="grid w-full min-w-0 grid-cols-1 gap-1 text-sm sm:w-64">
         {t("Project file")}
         <select
           className={selectClass}
@@ -112,7 +112,7 @@ function EditionPicker({
   const entry = selected && items.find((e) => e.version_id === selected.id);
   return (
     <>
-      <label className="grid min-w-0 gap-1 text-sm">
+      <label className="grid w-full min-w-0 grid-cols-1 gap-1 text-sm sm:w-auto">
         {t("File version")}
         <select
           className={selectClass}

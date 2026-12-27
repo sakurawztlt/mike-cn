@@ -118,6 +118,27 @@ function* literalChecks(draft: string): Generator<Extract<CaseReference, { liter
   }
 }
 
+/** Identify explicit statute and article pairs, without inferring applicability. */
+export function* citedProvisions(draft: string) {
+  const seen = new Set<string>();
+  const numeral = "[0-9零〇一二两三四五六七八九十百千]{1,12}";
+  const provision = `第\\s*${numeral}\\s*条(?:之${numeral})?`;
+  const citations = new RegExp(
+    `《([^《》\\n]{1,140})》\\s*(${provision}(?:\\s*[、,]\\s*${provision})*)`,
+    "gu",
+  );
+  for (const match of draft.matchAll(citations)) {
+    const law = match[1].replace(/\s+/gu, "");
+    for (const token of match[2].split(/[、,]/u)) {
+      const article = token.replace(/\s+/gu, "");
+      const key = law + article;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      yield { law, article };
+    }
+  }
+}
+
 // Only literal citation syntax is scanned here. Deciding what a filing asserts
 // and whether a cited source supports it belongs to the model and reviewer.
 export function checkDraftReferences(
@@ -158,22 +179,9 @@ export function checkDraftReferences(
       );
     }
   }
-  const numeral = "[0-9零〇一二两三四五六七八九十百千]{1,12}";
-  const provision = `第\\s*${numeral}\\s*条(?:之${numeral})?`;
-  const citations = new RegExp(
-    `《([^《》\\n]{1,140})》\\s*(${provision}(?:\\s*[、,]\\s*${provision})*)`,
-    "gu",
-  );
-  for (const match of draft.matchAll(citations)) {
-    const law = match[1].replace(/\s+/gu, "");
-    for (const token of match[2].split(/[、,]/u)) {
-      const article = token.replace(/\s+/gu, "");
-      const key = law + article;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      if (references.length >= 80) return null;
-      references.push({ kind: "law", authority: lookup({ law, article }) });
-    }
+  for (const citation of citedProvisions(draft)) {
+    if (references.length >= 80) return null;
+    references.push({ kind: "law", authority: lookup(citation) });
   }
   const numericText = text.replace(/[０-９，．＝＋－＊⼀-⿕]/gu, (char) => char.normalize("NFKC"));
   for (const check of literalChecks(numericText)) {

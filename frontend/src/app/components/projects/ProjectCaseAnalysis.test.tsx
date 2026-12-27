@@ -131,11 +131,14 @@ it("requires an explicit model action and sends only the checked revisions", asy
     expect(screen.getByText(/Review total/)).toBeVisible();
     await user.click(button("Download Word"));
     expect(downloadBlob).toHaveBeenCalledTimes(1);
-    vi.mocked(uploadProjectDocument).mockResolvedValue({ filename: "Report.docx" } as Awaited<
+    vi.mocked(uploadProjectDocument).mockResolvedValue({ id: "report-7", filename: "Report.docx" } as Awaited<
         ReturnType<typeof uploadProjectDocument>
     >);
     await user.click(button("Save to project"));
     expect(uploadProjectDocument).toHaveBeenCalledWith("p", expect.any(File));
+    expect(screen.getByRole("link", { name: /Report.docx/ })).toHaveAttribute(
+        "href", "/projects/p/evidence?view=reports&report=report-7",
+    );
     expect(button("Saved to project")).toBeDisabled();
     await user.click(button("Change inputs"));
     expect(screen.getByLabelText("Draft text")).toHaveValue("300");

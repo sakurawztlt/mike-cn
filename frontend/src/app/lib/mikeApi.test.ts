@@ -95,6 +95,8 @@ import {
     getProject,
     getProjectEvidence,
     analyzeProjectCase,
+    reviewSavedCase,
+    compareProjectEvidence,
     fileProjectEvidence,
     changeEvidence,
     searchChinaLegalLibrary,
@@ -787,6 +789,21 @@ describe("apiRequest plumbing (via thin wrappers)", () => {
 });
 
 describe("case review APIs", () => {
+    it("pins report and comparison reads to the project and propagates cancellation", async () => {
+        const file = { kind: "file" as const, document_id: "doc", version_id: "v2" };
+        const pair = { before: { id: "e1", updated_at: "rev" }, after: file };
+        const signal = new AbortController().signal;
+        fetchMock.mockImplementation(async () => jsonResponse({}));
+        await reviewSavedCase("a/b", file, signal);
+        await compareProjectEvidence("a/b", pair, signal);
+        expect(fetchMock.mock.calls.map(([url, init]) => [
+            url, init.method, JSON.parse(init.body), init.signal, init.credentials,
+        ])).toEqual([
+            ["/api/projects/a%2Fb/evidence/review-report", "POST", file, signal, "include"],
+            ["/api/projects/a%2Fb/evidence/compare", "POST", pair, signal, "include"],
+        ]);
+    });
+
     it("keeps the draft and evidence revisions in the authenticated request body and supports cancellation", async () => {
         const request = {
             mode: "references" as const, items: [],

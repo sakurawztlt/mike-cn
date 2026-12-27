@@ -6,6 +6,10 @@ import type {
     ProjectEvidenceExport,
     CaseAnalysisRequest,
     CaseAnalysisReport,
+    CaseFileSelection,
+    SavedCaseReview,
+    EvidenceComparison,
+    EvidenceComparisonRequest,
     ChinaLegalSearchResult,
     AuditActor,
     AuditActorPage,
@@ -552,6 +556,20 @@ export function analyzeProjectCase(
             body: JSON.stringify(request),
             signal,
         },
+    );
+}
+export function reviewSavedCase(projectId: string, file: CaseFileSelection, signal: AbortSignal) {
+    return apiRequest<SavedCaseReview>(
+        "projects.review-report",
+        `/projects/${encodeURIComponent(projectId)}/evidence/review-report`,
+        { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(file), signal },
+    );
+}
+export function compareProjectEvidence(projectId: string, pair: EvidenceComparisonRequest, signal: AbortSignal) {
+    return apiRequest<EvidenceComparison>(
+        "projects.compare-evidence",
+        `/projects/${encodeURIComponent(projectId)}/evidence/compare`,
+        { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(pair), signal },
     );
 }
 export async function fileProjectEvidence(

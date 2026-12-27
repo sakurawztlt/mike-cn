@@ -31,6 +31,7 @@ type Props = {
     projectId: string;
     items: ProjectEvidenceItem[];
     initialSelection: ProjectEvidenceItem[];
+    initialLawDate?: string | null;
     documents: Document[];
     onDirectoryLoaded: (data: ProjectEvidenceDirectory) => void;
 };
@@ -43,6 +44,7 @@ export function ProjectCaseAnalysis({
     projectId,
     items,
     initialSelection,
+    initialLawDate,
     documents,
     onDirectoryLoaded,
 }: Props) {
@@ -52,7 +54,7 @@ export function ProjectCaseAnalysis({
     const [model, setModel] = useState("");
     const [checked, setChecked] = useState(() => new Set(availableIds(initialSelection)));
     const [focus, setFocus] = useState("");
-    const [date, setDate] = useState("");
+    const [date, setDate] = useState(initialLawDate ?? "");
     const [draftKind, setDraftKind] = useState<"text" | "file">("text");
     const [text, setText] = useState("");
     const [fileId, setFileId] = useState("");
@@ -61,7 +63,11 @@ export function ProjectCaseAnalysis({
     const [error, setError] = useState("");
     const [pending, setPending] = useState<CaseAnalysisRequest["mode"] | "refresh" | null>(null);
     const [stale, setStale] = useState(false);
-    const [notice, setNotice] = useState("");
+    const [notice, setNotice] = useState(
+        initialLawDate === undefined
+            ? ""
+            : "Reused the available report sources and law date. Review the selection and provide any draft again.",
+    );
     const active = useRef<AbortController | null>(null);
     const heading = useRef<HTMLHeadingElement>(null);
     const docs = documents.filter((doc) => doc.current_version_id && doc.status === "ready");

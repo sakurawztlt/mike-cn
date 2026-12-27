@@ -116,7 +116,7 @@ type BoundedZipEntryStream = {
   resume(): void;
 };
 
-async function readZipEntryBounded(
+export async function readZipEntryBounded(
   entry: JSZip.JSZipObject,
   maxBytes: number,
 ): Promise<string> {

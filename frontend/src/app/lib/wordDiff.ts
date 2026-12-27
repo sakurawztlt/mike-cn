@@ -24,14 +24,17 @@ function push(segments: DiffSegment[], type: DiffSegment["type"], text: string) 
  * added segments gives `after`.
  */
 export function diffWords(before: string, after: string): DiffSegment[] {
-  const a = tokenize(before);
-  const b = tokenize(after);
+  return diffTokens(tokenize(before), tokenize(after));
+}
+
+/** Compare caller-defined units (including complete clauses and Chinese text). */
+export function diffTokens(a: string[], b: string[]): DiffSegment[] {
   if (!a.length && !b.length) return [];
   if (a.length * b.length > MAX_CELLS) {
-    const whole: DiffSegment[] = [];
-    if (before) whole.push({ type: "removed", text: before });
-    if (after) whole.push({ type: "added", text: after });
-    return whole;
+    return [
+      { type: "removed", text: a.join("") },
+      { type: "added", text: b.join("") },
+    ];
   }
 
   // lengths[i][j]: the common subsequence length of a[i..] and b[j..].

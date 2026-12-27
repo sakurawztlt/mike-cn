@@ -808,6 +808,7 @@ export type ProjectEvidenceNotes = { purpose: string; locator: string; missing: 
 export type ProjectEvidenceItem = ProjectEvidenceNotes & {
   id: string; number: number; filename: string; file_type: string | null;
   document_id: string | null; version_id: string | null; version_number: number | null;
+  current_version_id?: string | null;
   updated_at: string; availability: 'available' | 'changed' | 'missing';
 };
 export type ProjectEvidenceDirectory = { items: ProjectEvidenceItem[]; can_edit: boolean };
@@ -893,3 +894,37 @@ export type CaseAnalysisReport = CaseReview & {
   references: CaseReference[];
   word_base64: string;
 };
+
+export type CaseFileSelection = Extract<CaseAnalysisRequest["draft"], { kind: "file" }>;
+export type SavedCaseReview = {
+  mode: CaseAnalysisRequest["mode"];
+  saved_at: string;
+  as_of: string | null;
+  provisions: { at_date?: CaseAuthority; current: CaseAuthority }[];
+  provisions_truncated: boolean;
+  unresolved: { number: number; item: ProjectEvidenceItem | null }[];
+  citations: {
+    number: number;
+    pages: number[];
+    item: ProjectEvidenceItem | null;
+    updated: boolean;
+  }[];
+  other_updates: ProjectEvidenceItem[];
+};
+
+export type EvidenceComparisonRequest = {
+  before: CaseAnalysisRequest["items"][number];
+  after: CaseAnalysisRequest["items"][number] | CaseFileSelection;
+};
+export type ComparisonDocument = {
+  evidence_number: number | null;
+  item_id: string | null;
+  document_id: string;
+  version_id: string;
+  version_number: number | null;
+  filename: string;
+  file_type: string;
+  /** Native pages for a PDF, one text block for Office, null for manual comparison. */
+  pages: string[] | null;
+};
+export type EvidenceComparison = { before: ComparisonDocument; after: ComparisonDocument };

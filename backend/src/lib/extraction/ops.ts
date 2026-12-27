@@ -3,7 +3,7 @@
 // isolated.ts). Keep imports parser-only: this module is all the parser process loads.
 
 import { validateDocxPackage } from "../docxpackagevalidation";
-import { extractDocxBodyText } from "../docxTrackedChanges";
+import { extractDocxBodyText, extractReportOutline } from "../docxTrackedChanges";
 import { extractPresentationText } from "../officeText";
 import { extractLegacyOfficeText, extractPdfChatView, extractPdfTextForModel } from "../pdfText";
 import { spreadsheetToLLMText } from "../spreadsheet";
@@ -16,6 +16,7 @@ async function mammothRawText(bytes: ArrayBuffer): Promise<string> {
 }
 
 export const EXTRACTION_OPS = {
+  reportOutline: (bytes: ArrayBuffer) => extractReportOutline(bytes),
   validateDocxPackage: async (bytes: ArrayBuffer) => ({ text: "", valid: await validateDocxPackage(bytes) }),
   /** Search index text (document.extract_text). */
   documentText: (bytes: ArrayBuffer, fileType: string) =>

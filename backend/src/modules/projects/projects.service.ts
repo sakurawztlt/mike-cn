@@ -62,3 +62,4 @@ export { buildProjectExportManifest, projectManifestFilename } from "./projects.
 export { listProjectEvidence, readEvidenceForProjectChat, fileProjectEvidence, updateProjectEvidence, evidenceLink } from './projects.evidence';
 export { prepareEvidenceExport } from './projects.evidenceExport';
 export { analyzeProjectCase } from "./projects.caseAnalysis";
+export { compareProjectEvidence, reviewSavedCase } from "./projects.followUp";

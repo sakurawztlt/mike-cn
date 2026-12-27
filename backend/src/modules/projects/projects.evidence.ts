@@ -25,10 +25,10 @@ const notFound = () => deny(404, "The project or evidence is unavailable.");
 const readOnly = () =>
   deny(403, "Edit access is required to file or change evidence.");
 const columns =
-  "id,number,filename,file_type,document_id,version_id,version_number,purpose,locator,missing,updated_at,filed_sha256,document:documents!project_evidence_document_id_fkey(project_id,archived_at),version:document_versions!project_evidence_version_id_fkey(document_id,deleted_at,content_sha256,storage_path)";
+  "id,number,filename,file_type,document_id,version_id,version_number,purpose,locator,missing,updated_at,filed_sha256,document:documents!project_evidence_document_id_fkey(project_id,archived_at,current_version_id),version:document_versions!project_evidence_version_id_fkey(document_id,deleted_at,content_sha256,storage_path)";
 type EvidenceRow = Omit<ProjectEvidenceItem, "availability"> & {
   filed_sha256: string | null;
-  document: { project_id: string | null; archived_at: string | null } | null;
+  document: { project_id: string | null; archived_at: string | null; current_version_id: string | null } | null;
   version: {
     document_id: string;
     deleted_at: string | null;
@@ -47,7 +47,11 @@ function publicEntry(
     version.document_id !== entry.document_id
   ) return { ...entry, availability: "missing" };
   const changed = filed_sha256 && filed_sha256 !== version.content_sha256;
-  return { ...entry, availability: changed ? "changed" : "available" };
+  return {
+    ...entry,
+    current_version_id: document.current_version_id,
+    availability: changed ? "changed" : "available",
+  };
 }
 
 // Scope the pinned document and its edition to this project in the same

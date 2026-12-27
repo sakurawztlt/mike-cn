@@ -35,6 +35,54 @@ async function readDocumentXml(bytes: Buffer): Promise<string> {
 }
 
 describe("extractDocxBodyText", () => {
+    it("includes linked text and accepted insertions while preserving the relationship through edits", async () => {
+        const bytes = await makeDocx(
+            '<w:p><w:r><w:t>See </w:t></w:r>' +
+            '<w:hyperlink r:id="rId9"><w:r><w:t>证据</w:t></w:r>' +
+            '<w:ins w:id="3"><w:r><w:t>14</w:t></w:r></w:ins>' +
+            '<w:del w:id="4"><w:r><w:delText>8</w:delText></w:r></w:del></w:hyperlink>' +
+            '<w:r><w:t> below</w:t></w:r></w:p>',
+        );
+        expect(await extractDocxBodyText(bytes)).toBe("See 证据14 below");
+        const edit = await applyTrackedEdits(bytes, [
+            { find: "See", replace: "Check", context_before: "", context_after: " 证据14" },
+            { find: "below", replace: "above", context_before: "证据14 ", context_after: "" },
+        ]);
+        expect(edit.errors).toEqual([]);
+        expect(await extractDocxBodyText(edit.bytes)).toBe("Check 证据14 above");
+        expect(await readDocumentXml(edit.bytes)).toMatch(/<w:hyperlink r:id="rId9">.*证据.*14.*<\/w:hyperlink>/s);
+        expect(await readDocumentXml(edit.bytes)).toContain('<w:ins w:id="3">');
+        const label = await applyTrackedEdits(bytes, [
+            { find: "14", replace: "15", context_before: "证据", context_after: "" },
+        ]);
+        expect(label.errors).toEqual([]);
+        expect(await extractDocxBodyText(label.bytes)).toBe("See 证据15 below");
+        const rejected = await resolveTrackedChange(label.bytes, [label.changes[0].insId!, label.changes[0].delId!], "reject");
+        expect(await extractDocxBodyText(rejected.bytes)).toBe("See 证据14 below");
+        expect(await readDocumentXml(rejected.bytes)).toContain('r:id="rId9"');
+    });
+
+    it("keeps a link distinct from the surrounding text across an unsafe replacement", async () => {
+        const bytes = await makeDocx('<w:p><w:r><w:t>See </w:t></w:r><w:hyperlink r:id="rId7"><w:r><w:t>evidence</w:t></w:r></w:hyperlink></w:p>');
+        const edit = await applyTrackedEdits(bytes, [{ find: "See evidence", replace: "New", context_before: "", context_after: "" }]);
+        expect(edit.errors).toHaveLength(1);
+        expect(edit.changes).toHaveLength(0);
+        expect(await extractDocxBodyText(edit.bytes)).toBe("See evidence");
+    });
+
+    it("extends a matched label but keeps an unrelated insertion before it unlinked", async () => {
+        const bytes = await makeDocx('<w:p><w:hyperlink r:id="rId7"><w:r><w:t>证据1</w:t></w:r></w:hyperlink><w:r><w:t>。</w:t></w:r></w:p>');
+        const extended = await applyTrackedEdits(bytes, [
+            { find: "证据1", replace: "证据12", context_before: "", context_after: "。" },
+        ]);
+        expect(await extractDocxBodyText(extended.bytes)).toBe("证据12。");
+        expect(await readDocumentXml(extended.bytes)).toMatch(/证据1.*<w:ins.*>2<.*<\/w:hyperlink>/s);
+        const inserted = await applyTrackedEdits(bytes, [
+            { find: "", replace: "参见", context_before: "", context_after: "证据1" },
+        ]);
+        expect(await readDocumentXml(inserted.bytes)).toMatch(/参见.*<\/w:ins><w:hyperlink/s);
+    });
+
     it("joins paragraph texts with newlines", async () => {
         const bytes = await makeDocx(para("First paragraph.") + para("Second."));
         await expect(extractDocxBodyText(bytes)).resolves.toBe(

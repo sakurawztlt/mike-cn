@@ -141,6 +141,306 @@ beforeEach(() => {
   mock.model.mockResolvedValue(JSON.stringify(answer));
 });
 
+describe("saved report handover", () => {
+  const review = (file: object) =>
+    request(app)
+      .post("/projects/p/evidence/review-report")
+      .set("Authorization", "Bearer test")
+      .send(file);
+
+  async function storedReport(overrides: object = {}) {
+    const generated = await post({
+      mode: "references",
+      items: [],
+      as_of: "2024-06-30",
+      draft,
+      ...overrides,
+    }).expect(200);
+    const bytes = Buffer.from(generated.body.word_base64, "base64");
+    const hash = contentSha256(bytes);
+    mock.open.mockImplementation(async () => Readable.from([bytes]));
+    const file = {
+      id: pin.id,
+      filename: "renamed.docx",
+      file_type: "docx",
+      storage_path: "private/report",
+      content_sha256: hash,
+      version_number: 1,
+      created_at: "2026-10-02T00:00:00Z",
+      document: { project_id: "p", archived_at: null, current_version_id: pin.id },
+    };
+    supabaseState.tables.document_versions = { data: file, error: null };
+    return {
+      bytes,
+      record: file,
+      input: { kind: "file", document_id: pin.id, version_id: pin.id, content_sha256: hash },
+    };
+  }
+
+  it("reopens an older renamed Word report, checks its source links and separates other changes", async () => {
+    const file = await storedReport();
+    const modified = { ...row, updated_at: "2026-10-03T00:00:00Z" };
+    supabaseState.tables.project_evidence.data = [
+      modified,
+      { ...modified, number: 15, id: "other" },
+    ];
+    const response = await review(file.input).expect(200);
+    expect(response.headers["cache-control"]).toContain("no-store");
+    expect(response.body).toMatchObject({
+      mode: "references",
+      as_of: "2024-06-30",
+      citations: [{ number: 7, item: { id: pin.id }, updated: true }],
+      unresolved: [{ number: 88, item: null }],
+      other_updates: [{ number: 15 }],
+      provisions: [
+        {
+          at_date: {
+            law: "公司法",
+            article: "第四十七条",
+            source: { effective_at: "2018-10-26", text: expect.stringContaining("历史测试正文") },
+          },
+          current: {
+            law: "公司法",
+            article: "第四十七条",
+            source: { effective_at: "2024-07-01", text: expect.stringContaining("现行测试正文") },
+          },
+        },
+      ],
+      provisions_truncated: false,
+    });
+    expect(response.text).not.toMatch(
+      /secret\/storage|private\/report|content_sha256|filed_sha256/,
+    );
+    const checked = await post({ mode: "references", items: [], draft: file.input }).expect(200);
+    expect(checked.body.references).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: "evidence", number: 7, status: "filed" }),
+        expect.objectContaining({ kind: "law" }),
+      ]),
+    );
+    expect(mock.model).not.toHaveBeenCalled();
+  });
+
+  it("keeps a missing same-number provision unresolved and does not invent a date for undated reports", async () => {
+    const cited = { kind: "text", text: "《公司法》第四十八条。" };
+    const dated = await storedReport({ draft: cited });
+    const old = await review(dated.input).expect(200);
+    expect(old.body.provisions[0].at_date.source.text).toContain("仅旧版收录");
+    expect(old.body.provisions[0].current.source).toBeUndefined();
+    const undated = await storedReport({ draft: cited, as_of: undefined });
+    const current = await review(undated.input).expect(200);
+    expect(current.body.as_of).toBeNull();
+    expect(current.body.provisions).toEqual([
+      { current: { law: "公司法", article: "第四十八条" } },
+    ]);
+    expect(mock.model).not.toHaveBeenCalled();
+  });
+
+  it("never rebinds a removed evidence link to a reused label, even for a viewer", async () => {
+    const file = await storedReport();
+    mock.access.mockResolvedValue({
+      ok: true,
+      projectRole: "viewer",
+      project: { id: "p", org_id: "org" },
+    });
+    supabaseState.tables.project_evidence.data = [
+      { ...row, id: "replacement" },
+      { ...row, id: "newly-filed", number: 88 },
+    ];
+    const res = await review(file.input).expect(200);
+    expect(res.body.citations).toMatchObject([{ number: 7, item: null }]);
+    expect(res.body.unresolved).toMatchObject([{ number: 88, item: { id: "newly-filed" } }]);
+    expect(mock.select).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "foreign project",
+      "word/_rels/document.xml.rels",
+      "/projects/p/evidence",
+      "/projects/another/evidence",
+    ],
+    ["invalid page", "word/_rels/document.xml.rels", "?item=", "?page=oops&amp;item="],
+    ["relative target", "word/_rels/document.xml.rels", "/projects/p/evidence", ""],
+    ["invalid law date", "word/document.xml", "2024-06-30", "2024-06-31"],
+  ])("rejects a report with %s before reusing any selection", async (_, path, from, to) => {
+    const file = await storedReport();
+    const word = await JSZip.loadAsync(file.bytes);
+    const xml = await word.file(path)!.async("string");
+    expect(xml).toContain(from);
+    word.file(path, xml.replace(from, to));
+    const edited = await word.generateAsync({ type: "nodebuffer" });
+    file.input.content_sha256 = file.record.content_sha256 = contentSha256(edited);
+    mock.open.mockResolvedValueOnce(Readable.from([edited]));
+    await review(file.input).expect(400);
+    expect(mock.open).toHaveBeenCalledOnce();
+  });
+
+  it("does not silently lose a broken link, or accept a conflicting second label for the same relationship", async () => {
+    const file = await storedReport();
+    const word = await JSZip.loadAsync(file.bytes);
+    const path = "word/document.xml";
+    const xml = await word.file(path)!.async("string");
+    const link = xml
+      .match(/<w:hyperlink\b.*?<\/w:hyperlink>/gs)!
+      .find((tag) => tag.includes("证据7"))!;
+    for (const replacement of [
+      link.replace(/r:id="[^"]+"/, 'r:id="missing"'),
+      link + link.replace("证据7", "证据9"),
+    ]) {
+      word.file(path, xml.replace(link, replacement));
+      const edited = await word.generateAsync({ type: "nodebuffer" });
+      file.input.content_sha256 = file.record.content_sha256 = contentSha256(edited);
+      mock.open.mockResolvedValueOnce(Readable.from([edited]));
+      await review(file.input).expect(400);
+    }
+    expect(mock.model).not.toHaveBeenCalled();
+  });
+
+  it("detects a saved edition changing during extraction", async () => {
+    const file = await storedReport();
+    const replacement = await Packer.toBuffer(
+      new Document({ sections: [{ children: [new Paragraph("unrelated")] }] }),
+    );
+    mock.open.mockResolvedValueOnce(Readable.from([replacement]));
+    await review(file.input).expect(409);
+  });
+
+  it("denies an unrelated, changed or inaccessible report before opening storage", async () => {
+    const file = await storedReport();
+    mock.access.mockResolvedValueOnce({ ok: false });
+    await review(file.input).expect(404);
+    file.record.document.current_version_id = "new";
+    await review(file.input).expect(409);
+    file.record.document.project_id = "other";
+    await review(file.input).expect(404);
+    expect(mock.open).not.toHaveBeenCalled();
+  });
+});
+
+describe("compare filed editions", () => {
+  const second = { ...pin, id: "00000000-0000-4000-8000-000000000031" };
+  const compare = (after: object, before: object = pin) =>
+    request(app)
+      .post("/projects/p/evidence/compare")
+      .set("Authorization", "Bearer test")
+      .send({ before, after });
+
+  it("compares two versions of the same file in the requested order with no model call", async () => {
+    const file = (text: string) =>
+      Packer.toBuffer(new Document({ sections: [{ children: [new Paragraph(text)] }] }));
+    const bytes = [await file("月费7350元。"), await file("月费9600元。")];
+    const rows = [pin, second].map((selection, n) => ({
+      ...row,
+      ...selection,
+      number: 7 + n,
+      file_type: "docx",
+      filename: "terms.docx",
+      version_id: selection.id,
+      version_number: n + 1,
+      filed_sha256: contentSha256(bytes[n]),
+      version: { ...row.version, storage_path: String(n), content_sha256: contentSha256(bytes[n]) },
+    }));
+    supabaseState.tables.project_evidence.data = rows;
+    mock.open.mockImplementation(async (path: string) => Readable.from([bytes[Number(path)]]));
+    const res = await compare(pin, second).expect(200);
+    expect(res.body).toMatchObject({
+      before: { evidence_number: 8, version_id: second.id, pages: ["月费9600元。"] },
+      after: { evidence_number: 7, version_id: pin.id, pages: ["月费7350元。"] },
+    });
+    expect(res.text).not.toMatch(/storage_path|content_sha256|private team note/);
+    expect(mock.model).not.toHaveBeenCalled();
+    expect(mock.select).not.toHaveBeenCalled();
+    mock.open.mockResolvedValueOnce(Readable.from([bytes[1]]));
+    await compare(second).expect(409);
+  });
+
+  it("shows images for manual comparison and rechecks access after the read", async () => {
+    supabaseState.tables.project_evidence.data = [
+      row,
+      { ...row, ...second, version_id: second.id, number: 9 },
+    ];
+    const res = await compare(second).expect(200);
+    expect(res.body.before.pages).toBeNull();
+    mock.access
+      .mockResolvedValueOnce({ ok: true, projectRole: "editor", project: { org_id: "org" } })
+      .mockResolvedValueOnce({ ok: false });
+    await compare(second).expect(404);
+    expect(mock.model).not.toHaveBeenCalled();
+  });
+
+  it("offers original comparison for a Word file without extractable text", async () => {
+    const bytes = await Packer.toBuffer(
+      new Document({ sections: [{ children: [new Paragraph("")] }] }),
+    );
+    const hash = contentSha256(bytes);
+    supabaseState.tables.project_evidence.data = [
+      row,
+      {
+        ...row,
+        ...second,
+        version_id: second.id,
+        number: 8,
+        file_type: "docx",
+        filename: "scan.docx",
+        filed_sha256: hash,
+        version: { ...row.version, content_sha256: hash },
+      },
+    ];
+    mock.open.mockResolvedValueOnce(Readable.from([bytes]));
+    const res = await compare(second).expect(200);
+    expect(res.body.after).toMatchObject({ version_id: second.id, pages: null });
+    expect(mock.model).not.toHaveBeenCalled();
+  });
+
+  it("rejects stale, duplicated or foreign selections", async () => {
+    await compare(pin).expect(400);
+    await compare(second).expect(409);
+    await compare({ kind: "file", document_id: pin.id, version_id: second.id }).expect(404);
+    await compare({ ...second, storage_path: "private" }).expect(422);
+    expect(mock.open).not.toHaveBeenCalled();
+  });
+
+  it("allows the unfiled current edition of the same document and rejects a stale selection", async () => {
+    const doc = "00000000-0000-4000-8000-000000000032";
+    const after = { kind: "file", document_id: doc, version_id: second.id, content_sha256: digest };
+    const document = { ...row.document, current_version_id: second.id };
+    const pinned = {
+      ...row,
+      document_id: doc,
+      version: { ...row.version, document_id: doc },
+      document,
+    };
+    supabaseState.tables.project_evidence.data = [pinned];
+    const current = {
+      document,
+      file_type: "png",
+      filename: "current.png",
+      version_number: 3,
+      content_sha256: digest,
+      storage_path: "private/path",
+    };
+    supabaseState.tables.document_versions = { data: current, error: null };
+    const response = await compare(after).expect(200);
+    expect(response.body.after).toMatchObject({
+      document_id: doc,
+      version_id: second.id,
+      version_number: 3,
+      item_id: null,
+      pages: null,
+    });
+    supabaseState.tables.project_evidence.data = [
+      pinned,
+      { ...pinned, ...second, version_id: second.id, number: 8 },
+    ];
+    await compare(after).expect(409);
+    supabaseState.tables.project_evidence.data = [pinned];
+    document.current_version_id = "changed";
+    await compare(after).expect(409);
+    expect(mock.model).not.toHaveBeenCalled();
+  });
+});
+
 describe("case review", () => {
   it.each([
     ["2024-06-30", "历史测试正文"],
