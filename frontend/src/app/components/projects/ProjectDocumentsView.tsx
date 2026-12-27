@@ -11,7 +11,7 @@ import {
     useState,
 } from "react";
 import { useRouter } from "next/navigation";
-import { Plus } from "lucide-react";
+import { Files, ListChecks, Plus } from "lucide-react";
 import {
     createProjectFolder,
     deleteProjectFolder,
@@ -285,16 +285,30 @@ export function ProjectDocumentsView({ projectId, folderId = null }: Props) {
         [],
     );
 
-    const toolbarActions = (
-        <div className="flex items-center gap-1.5">
-            <TabPillButtonUI onClick={()=>router.push(`/projects/${projectId}/evidence`)}><UiText message="Evidence directory" /></TabPillButtonUI>
-            {roleKnown && canDo("content.edit") && (
+    const caseActions = (
+        <>
+            <TabPillButtonUI
+                className="max-lg:h-9 max-lg:px-2"
+                onClick={() => router.push(`/projects/${projectId}/evidence`)}
+            >
+                <Files aria-hidden className="size-3.5 shrink-0 max-[360px]:hidden" />
+                <UiText message="Evidence directory" />
+            </TabPillButtonUI>
+            {(!roleKnown || canDo("content.edit")) && (
                 <TabPillButtonUI
+                    className="max-lg:h-9 max-lg:px-2"
+                    disabled={!roleKnown || projectLoading}
                     onClick={() => router.push(`/projects/${projectId}/evidence?view=analysis`)}
                 >
+                    <ListChecks aria-hidden className="size-3.5 shrink-0 max-[360px]:hidden" />
                     <UiText message="Case analysis" />
                 </TabPillButtonUI>
             )}
+        </>
+    );
+    const showFolder = !roleKnown || canDo("docs.organize");
+    const toolbarActions = (selectionActions || showFolder) && (
+        <div className="flex items-center gap-1.5">
             {selectionActions && (
                 <SelectionActionsMenu
                     open={actionsOpen}
@@ -302,7 +316,7 @@ export function ProjectDocumentsView({ projectId, folderId = null }: Props) {
                     renderItems={selectionActions.renderMenuItems}
                 />
             )}
-            {(!roleKnown || canDo("docs.organize")) && (
+            {showFolder && (
                 <TabPillButtonUI
                     onClick={createFolderAction ?? undefined}
                     disabled={
@@ -328,6 +342,7 @@ export function ProjectDocumentsView({ projectId, folderId = null }: Props) {
         <>
             <ProjectSectionToolbar
                 backAction={folderBackAction}
+                primaryActions={caseActions}
                 actions={toolbarActions}
             />
             <DocTable

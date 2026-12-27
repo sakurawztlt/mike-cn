@@ -21,10 +21,19 @@ describe("useSignInOptions", () => {
         expect(result.current.options).toEqual({ google: false, sso: false, setupRequired: true, signup: false });
     });
 
-    it("keeps every provider visible when the options cannot be read", async () => {
+    it("keeps login providers available but requires confirmation to offer signup", async () => {
         getSignInOptions.mockRejectedValue(new Error("offline"));
         const { result } = renderHook(() => useSignInOptions());
         await waitFor(() => expect(result.current.loaded).toBe(true));
         expect(result.current.options).toEqual(DEFAULT_SIGN_IN_OPTIONS);
+        expect(result.current.options).toMatchObject({ google: true, sso: true, signup: false });
+        expect(result.current.unavailable).toBe(true);
+    });
+
+    it("offers registration when the server explicitly allows it", async () => {
+        getSignInOptions.mockResolvedValue({ google: false, sso: false, setupRequired: false, signup: true });
+        const { result } = renderHook(() => useSignInOptions());
+        expect(result.current.options.signup).toBe(false);
+        await waitFor(() => expect(result.current.options.signup).toBe(true));
     });
 });

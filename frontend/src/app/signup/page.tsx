@@ -15,6 +15,7 @@ import {
 } from "@mike/ui";
 import Link from "next/link";
 import { SiteLogo } from "@/app/components/site-logo";
+import { FullScreenLoader } from "@/app/components/shared/FullScreenLoader";
 import { useAuth } from "@/app/contexts/AuthContext";
 import { cn } from "@/app/lib/utils";
 import { WarningPopup } from "@/app/components/popups/WarningPopup";
@@ -97,7 +98,7 @@ function SignupContent() {
     const isAccountCreatedPreview =
         process.env.NODE_ENV !== "production" &&
         searchParams.get("preview") === "account-created";
-    const { options: signInOptions, loaded: signInOptionsLoaded } =
+    const { options: signInOptions, loaded: signInOptionsLoaded, unavailable } =
         useSignInOptions();
     const showGoogle = signInOptionsLoaded && signInOptions.google;
 
@@ -206,7 +207,9 @@ function SignupContent() {
         );
     }
 
-    if (signInOptionsLoaded && !signInOptions.signup) {
+    if (!signInOptionsLoaded || signInOptions.setupRequired) return <FullScreenLoader />;
+
+    if (signInOptions.signup !== true) {
         return (
             <div className="relative flex min-h-dvh items-center justify-center bg-gray-50/80 px-6 py-24">
                 <div className="absolute top-4 md:top-8 left-1/2 -translate-x-1/2">
@@ -215,11 +218,26 @@ function SignupContent() {
                 <div className="w-full max-w-md">
                     <div className={authGlassCardUIClassName}>
                         <h1 className="font-serif text-2xl font-medium text-gray-950">
-                            <UiText message={"Sign-up isn't open yet"} />
+                            <UiText
+                                message={unavailable ? "Could not check registration" : "Sign-up isn't open yet"}
+                            />
                         </h1>
                         <p className="mt-3 text-sm leading-relaxed text-gray-600">
-                            <UiText message={"Registration is currently closed. Ask your administrator for an account, or log in with an existing one."} />
+                            <UiText
+                                message={unavailable
+                                    ? "Check your connection and try again, or log in with an existing account."
+                                    : "Registration is currently closed. Ask your administrator for an account, or log in with an existing one."}
+                            />
                         </p>
+                        {unavailable && (
+                            <PillButtonUI
+                                tone="white"
+                                className="mt-6 mr-2"
+                                onClick={() => window.location.reload()}
+                            >
+                                <UiText message="Retry" />
+                            </PillButtonUI>
+                        )}
                         <Link
                             href="/login"
                             className={pillButtonUIClassName({
@@ -372,7 +390,7 @@ function SignupContent() {
 
 export default function SignupPage() {
     return (
-        <Suspense fallback={null}>
+        <Suspense fallback={<FullScreenLoader />}>
             <SignupContent />
         </Suspense>
     );

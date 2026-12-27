@@ -38,6 +38,7 @@ const signInOptions = vi.hoisted(() => ({
     current: {
         options: { google: true, sso: true, setupRequired: false, signup: true },
         loaded: true,
+        unavailable: false,
     },
 }));
 
@@ -50,6 +51,7 @@ describe("SignupPage", () => {
         signInOptions.current = {
             options: { google: true, sso: true, setupRequired: false, signup: true },
             loaded: true,
+            unavailable: false,
         };
         signup.mockReset();
         startGoogleOAuth.mockReset();
@@ -209,16 +211,31 @@ describe("SignupPage", () => {
         signInOptions.current = {
             options: { google: false, sso: false, setupRequired: false, signup: true },
             loaded: true,
+            unavailable: false,
         };
         render(<SignupPage />);
         expect(screen.getByRole("button", { name: "Sign up" })).toBeInTheDocument();
         expect(screen.queryByRole("button", { name: "Continue with Google" })).toBeNull();
     });
 
+    it("withholds the form while options are pending and offers a retry if they fail", () => {
+        signInOptions.current.loaded = false;
+        const { rerender } = render(<SignupPage />);
+        expect(screen.queryByRole("button", { name: "Sign up" })).toBeNull();
+        signInOptions.current.loaded = true;
+        signInOptions.current.options.signup = false;
+        signInOptions.current.unavailable = true;
+        rerender(<SignupPage />);
+        expect(screen.queryByRole("button", { name: "Sign up" })).toBeNull();
+        expect(screen.getByRole("button", { name: "Retry" })).toBeVisible();
+        expect(screen.getByRole("link", { name: "Log in" })).toBeVisible();
+    });
+
     it("explains that sign-up is closed instead of showing a form that cannot work", () => {
         signInOptions.current = {
             options: { google: false, sso: false, setupRequired: false, signup: false },
             loaded: true,
+            unavailable: false,
         };
         render(<SignupPage />);
         expect(
@@ -233,9 +250,11 @@ describe("SignupPage", () => {
         signInOptions.current = {
             options: { google: false, sso: false, setupRequired: true, signup: true },
             loaded: true,
+            unavailable: false,
         };
         render(<SignupPage />);
         expect(replace).toHaveBeenCalledWith("/setup");
+        expect(screen.queryByRole("button", { name: "Sign up" })).toBeNull();
     });
 
     it("places Google after the primary signup action without offering SSO", () => {

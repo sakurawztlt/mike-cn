@@ -737,9 +737,11 @@ export function ProjectWorkspaceProvider({
 
 export function ProjectSectionToolbar({
     actions,
+    primaryActions,
     backAction,
 }: {
     actions?: ReactNode;
+    primaryActions?: ReactNode;
     backAction?: (() => void) | null;
 }) {
     const tUi = useUiText();
@@ -775,6 +777,7 @@ export function ProjectSectionToolbar({
                     </TabPillButtonUI>
                 ) : undefined
             }
+            primaryActions={primaryActions}
             actions={actions}
         />
     );

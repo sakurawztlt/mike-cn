@@ -368,7 +368,7 @@ export default function LoginPage() {
                         </form>
                     </details>
                 </div>
-                {signInOptionsLoaded && signInOptions.signup && (
+                {signInOptionsLoaded && signInOptions.signup === true && (
                     <div className="text-center text-sm text-gray-500">
                         <UiText message={"Don't have an account?"} />{" "}
                         <Link

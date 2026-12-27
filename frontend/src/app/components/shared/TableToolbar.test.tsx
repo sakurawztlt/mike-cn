@@ -46,4 +46,24 @@ describe("TableToolbar", () => {
             screen.getByRole("button", { name: "All" }).parentElement,
         ).not.toHaveClass("overflow-x-auto");
     });
+
+    it("keeps primary actions visible next to a collapsed mobile toolbar", () => {
+        vi.stubGlobal(
+            "matchMedia",
+            vi.fn().mockReturnValue({
+                matches: false,
+                addEventListener: vi.fn(),
+                removeEventListener: vi.fn(),
+            }),
+        );
+        render(
+            <TableToolbar
+                primaryActions={<TabPillButtonUI>Evidence directory</TabPillButtonUI>}
+                actions={<TabPillButtonUI>Folder</TabPillButtonUI>}
+            />,
+        );
+        expect(screen.getByRole("button", { name: "Evidence directory" })).toBeVisible();
+        expect(screen.getByRole("button", { name: "Toolbar actions" })).toBeVisible();
+        expect(screen.queryByRole("button", { name: "Folder" })).toBeNull();
+    });
 });

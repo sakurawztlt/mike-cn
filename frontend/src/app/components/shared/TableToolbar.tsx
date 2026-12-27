@@ -42,6 +42,8 @@ interface Props<T extends string> {
     onChange?: (id: T) => void;
     /** Optional content rendered on the left before any tab items */
     leading?: React.ReactNode;
+    /** Frequent actions that remain visible when the rest move into the mobile menu. */
+    primaryActions?: React.ReactNode;
     /** Optional content rendered on the right side of the toolbar */
     actions?: React.ReactNode;
     /**
@@ -56,6 +58,7 @@ export function TableToolbar<T extends string>({
     active,
     onChange,
     leading,
+    primaryActions,
     actions,
     className,
 }: Props<T>) {
@@ -71,11 +74,15 @@ export function TableToolbar<T extends string>({
         <div
             className={cn(
                 "mx-3 mb-2 flex h-10 items-center md:mx-6.5",
+                primaryActions && "h-auto min-h-10 gap-y-2 max-lg:grid max-lg:grid-cols-[minmax(0,1fr)_auto] lg:flex-wrap",
                 className,
             )}
         >
             {(leading || hasItems) && (
-                <div className="-my-2 flex min-w-0 flex-1 items-center gap-1.5 py-2">
+                <div className={cn(
+                    "-my-2 flex min-w-0 flex-1 items-center gap-1.5 py-2",
+                    primaryActions && "max-md:gap-1 max-md:[&>button]:px-2 lg:min-w-fit",
+                )}>
                     {leading}
                     {items.map((item) => (
                         <TabPillButtonUI
@@ -88,8 +95,16 @@ export function TableToolbar<T extends string>({
                     ))}
                 </div>
             )}
+            {primaryActions && (
+                <div className="order-last col-span-full grid w-full auto-cols-fr grid-flow-col gap-2 lg:order-none lg:ml-auto lg:flex lg:w-auto lg:gap-1.5">
+                    {primaryActions}
+                </div>
+            )}
             {actions && isDesktop && (
-                <div className="ml-auto flex items-center gap-2 [&_[data-slot=tab-pill-button]:not([data-icon-position=right]):has(svg)]:pl-2 [&_[data-slot=tab-pill-button]:not([data-icon-position=right]):has(img)]:pl-2">
+                <div className={cn(
+                    "ml-auto flex items-center gap-2 [&_[data-slot=tab-pill-button]:not([data-icon-position=right]):has(svg)]:pl-2 [&_[data-slot=tab-pill-button]:not([data-icon-position=right]):has(img)]:pl-2",
+                    primaryActions && "lg:ml-1.5",
+                )}>
                     {actions}
                 </div>
             )}

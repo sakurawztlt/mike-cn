@@ -245,7 +245,13 @@ function OpenReport({
                     </h2>
                     <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
                         <span>
-                            {t("Saved {0}", new Date(review.saved_at).toLocaleString(language))}
+                            {t(
+                                "Saved {0}",
+                                new Date(review.saved_at).toLocaleString(language, {
+                                    dateStyle: "medium",
+                                    timeStyle: "short",
+                                }),
+                            )}
                         </span>
                         {review.as_of && <span>{t("Law as of {0}", review.as_of)}</span>}
                     </p>

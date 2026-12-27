@@ -42,8 +42,17 @@ const role = vi.hoisted(() => ({
 }));
 
 vi.mock("./ProjectWorkspace", () => ({
-    ProjectSectionToolbar: ({ actions }: { actions?: ReactNode }) => (
-        <div>{actions}</div>
+    ProjectSectionToolbar: ({
+        actions,
+        primaryActions,
+    }: {
+        actions?: ReactNode;
+        primaryActions?: ReactNode;
+    }) => (
+        <div>
+            <nav aria-label="Always visible">{primaryActions}</nav>
+            {actions}
+        </div>
     ),
     useProjectWorkspace: () => ({
         projectId: "p1",
@@ -82,6 +91,9 @@ describe("ProjectDocumentsView folder affordances", () => {
         // Folder upload moved into the document table's upload menu on main;
         // the toolbar's remaining folder affordance is the create button.
         expect(screen.getByText("Folder")).toBeInTheDocument();
+        const primary = screen.getByRole("navigation", { name: "Always visible" });
+        expect(primary).toHaveTextContent("Evidence directory");
+        expect(primary).toHaveTextContent("Case analysis");
     });
 
     it("offers folder operations to admins", () => {
@@ -92,6 +104,8 @@ describe("ProjectDocumentsView folder affordances", () => {
     it("withholds them from viewers", () => {
         renderAs("viewer");
         expect(screen.queryByText("Folder")).not.toBeInTheDocument();
+        expect(screen.getByRole("navigation")).toHaveTextContent("Evidence directory");
+        expect(screen.queryByText("Case analysis")).not.toBeInTheDocument();
     });
 
     it("wires no upload source at all for a viewer", () => {
